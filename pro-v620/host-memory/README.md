@@ -28,7 +28,7 @@ Plans and results of each test campaign, per [TEST-RECORDS.md](../TEST-RECORDS.m
 | 2026-11-19 | [Read bandwidth at 64 threads](../runs/2026-11-19-memory-read-64-threads.md) | done |
 | 2026-11-19 | [BIOS settings and read bandwidth](../runs/2026-11-19-memory-bios-settings.md) | done |
 | 2026-12-01 | [DeepSeek decode under memory load](../runs/2026-12-01-deepseek-decode-memory-load.md) | done |
-| 2026-12-01 | [DeepSeek decode under memory load or CPU load](../runs/2026-12-01-deepseek-decode-load-clocks.md) | planned |
+| 2026-12-01 | [DeepSeek decode under memory load or CPU load](../runs/2026-12-01-deepseek-decode-load-clocks.md) | done |
 
 ## Bandwidth
 
@@ -110,6 +110,17 @@ them back:
 The values are named after the attribute, such as `CbsDfCmnDramNpsNPS4`, `CbsCmnApbdis1` and
 `CbsCmnGnbSMUDfCstatesDisabled`. `bios-check.sh` reads the BMC login from a curl netrc file,
 `~/.config/bmc/romed8.netrc` by default (`BMC_NETRC`), mode 600 and outside the repository.
+
+## DeepSeek decode and memory load
+
+CT 125's DeepSeek engine computes about half the experts of each token on the CPU, from a 277.7 GB copy in RAM.
+On 2026-12-01, with NPS1 and the engine as served, decode slowed by 11–16% while `membench-readbw.c` read about
+49 GB/s on cores 0–7, a third of what the host can read, and by 0.9–1.5% while `cpuspin.c` kept the same cores busy at
+the same package power without reading memory, though it cut the engine's cores' clock by 6.4%
+([first run](../runs/2026-12-01-deepseek-decode-memory-load.md),
+[control](../runs/2026-12-01-deepseek-decode-load-clocks.md)). Its CPU lane responds to memory, not to its clock.
+As built, the engine cannot use NPS4: it splits experts into at most two parts and binds part `X` to Linux node `X`,
+while under NPS4 CT 125's cores sit on nodes 1–3.
 
 ## DIMM thermal throttle
 
