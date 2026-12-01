@@ -208,18 +208,34 @@ from pathlib import Path
 
 out, cap, plan, doubles = Path(sys.argv[1]), int(sys.argv[2]), sys.argv[3].split(","), int(sys.argv[4])
 names = [n for p in plan for n in ([f"conv-{i}" for i in range(1, 6)] if p == "conv" else [p])]
-blocks = [b for b in (l.split("\t") for l in (out / "blocks.tsv").read_text().split("\n") if l) if b[1] != "warmup"]
+every = [l.split("\t") for l in (out / "blocks.tsv").read_text().split("\n") if l]
+blocks = [b for b in every if b[1] != "warmup"]
 hog = [l.split("\t") for l in (out / "hog.tsv").read_text().split("\n") if l] if (out / "hog.tsv").exists() else []
 sens = [l.split("\t") for l in (out / "sensors.tsv").read_text().split("\n")[1:] if l]
-srv = []
-for line in (out / "journal.txt").read_text().split("\n"):
-    if "maya ds4 serve:" not in line:
+
+def results(n):
+    return [json.loads(l) for l in (out / "client" / f"block-{n}" / "results.jsonl").read_text().split("\n") if l]
+
+# The engine's lines for this start, in order and without timestamps. A request is one engine call, or two when the
+# server closes the thinking at its cap and calls again for the answer: that call reuses the first one's prompt
+# whole. The first request is the readiness check's single token.
+srv, prev = [], None
+for line in (out / "engine.log").read_text().split("\n"):
+    m = re.search(r"maya ds4 serve: prompt (\d+) tokens = (\d+) reused .*?\b(\d+) generated in (\d+) ms"
+                  r".*?CPU lane ([\d.]+)%", line)
+    if not m:
         continue
-    g = re.search(r"(\d+) generated in (\d+) ms", line)
-    lane = re.search(r"CPU lane ([\d.]+)%", line)
-    srv.append((float(line.split()[0]), int(g.group(1)) if g else None,
-                int(g.group(1)) / (int(g.group(2)) / 1000) if g and int(g.group(2)) else None,
-                float(lane.group(1)) if lane else None))
+    p, r, g, ms, lane = int(m[1]), int(m[2]), int(m[3]), int(m[4]), float(m[5])
+    if prev and r == prev[0] and p >= prev[0] + prev[1]:
+        srv[-1] = {k: srv[-1][k] + v for k, v in (("gen", g), ("ms", ms), ("lane_w", lane * g), ("calls", 1))}
+    else:
+        srv.append({"gen": g, "ms": ms, "lane_w": lane * g, "calls": 1})
+    prev = (p, g)
+if srv and srv[0]["gen"] == 1:
+    srv = srv[1:]
+order = [(b[0], i) for b in every for i in range(len(results(b[0])))]
+aligned = len(srv) == len(order)
+server = dict(zip(order, srv)) if aligned else {}
 
 def med(v):
     v = [x for x in v if x is not None]
@@ -229,21 +245,23 @@ def fmt(x, d=2):
     return "-" if x is None else f"{x:.{d}f}"
 
 rows, notes, outputs = [], [], {}
+if not aligned:
+    notes.append(f"{len(srv)} engine requests for {len(order)} client requests (another client, or a missing line): "
+                 "no server figures")
 for n, arm, t0, t1, cool in blocks:
     t0, t1 = float(t0), float(t1)
-    res = [json.loads(l) for l in (out / "client" / f"block-{n}" / "results.jsonl").read_text().split("\n") if l]
-    s = [x for x in srv if t0 <= x[0] <= t1 + 2]
-    if len(s) != len(res):
-        notes.append(f"block {n}: {len(s)} server lines for {len(res)} requests (another client, or a missing line)")
     peak = max((int(v) for r in sens if t0 - 5 <= float(r[0]) <= t1 + 5 for v in r[2:] if v != "NA"), default=None)
     capped = peak is not None and peak >= cap
     hr = [doubles * 8 / float(h[4]) / 1e9 for h in hog if h[2] == f"block-{n}"]
-    for i, r in enumerate(res):
-        sv = s[i] if len(s) == len(res) else (None, None, None, None)
+    for i, r in enumerate(results(n)):
+        sv = server.get((n, i))
         key = (r["generated_tokens"], hashlib.sha256(r["answer"].encode()).hexdigest()[:12], r["reasoning_chars"])
         outputs.setdefault(r["name"], {}).setdefault(key, []).append(n)
         rows.append({"block": n, "arm": arm, "name": r["name"], "gen": r["generated_tokens"], "client": r["decode_tps"],
-                     "server": sv[2], "lane": sv[3], "peak": peak, "capped": capped, "hog": med(hr), "check": r["check"]})
+                     "server": sv["gen"] / (sv["ms"] / 1000) if sv and sv["ms"] else None,
+                     "lane": sv["lane_w"] / sv["gen"] if sv and sv["gen"] else None,
+                     "calls": sv["calls"] if sv else None,
+                     "peak": peak, "capped": capped, "hog": med(hr), "check": r["check"]})
 
 lines = ["# Decode with and without the memory hog", "",
          f"Blocks: {len(blocks)}; capped blocks (a DIMM at {cap} C or more) are left out of the medians.", "",
@@ -267,7 +285,8 @@ lines += ["", f"Hog alone (engine stopped): {fmt(med(cal), 1)} GB/s median over 
           f"during the hog-on blocks: {fmt(med([r['hog'] for r in rows if r['arm'] == 'on']), 1)} GB/s.", "",
           "Outputs: " + "; ".join(f"{k}: {len(v)} distinct over {sum(len(b) for b in v.values())} answers"
                                   for k, v in outputs.items()), ""]
-lines += [f"- {x}" for x in notes] or ["- every block's requests matched the server's lines one to one"]
+lines += [f"- {x}" for x in notes] or [f"- the engine's log holds one request for each of the client's {len(order)}, "
+                                       "warm-up included: no other client"]
 lines.append("- checks: " + ", ".join(f"{r['name']} {r['check']}" for r in rows if r["check"] is not None) if any(
     r["check"] is not None for r in rows) else "- checks: none in this plan")
 (out / "summary.md").write_text("\n".join(lines) + "\n")
@@ -276,7 +295,7 @@ EOF
 }
 
 main() {
-  local commit svc_start n=0 arm
+  local commit svc_start n=0 arm engine_log log_before
   if [[ -n ${SUMMARIZE:-} ]]; then summarize "${SUMMARIZE}"; return; fi
   commit="$(harness_commit)"
   [[ -n ${commit} ]] || die "no HARNESS_COMMIT: stage with ../push-harness.sh"
@@ -295,6 +314,8 @@ main() {
   sleep "${CALIBRATE_S}"
   hog_stop
 
+  engine_log="$(in_ct python3 -c "import json; print(json.load(open('${CFG}'))['log'])")"
+  log_before="$(in_ct bash -c "wc -l < ${engine_log}")"
   svc_start="$(date +%s)"
   log "starting ${UNIT}"
   in_ct systemctl start "${UNIT}"
@@ -309,6 +330,8 @@ main() {
   stop_sampler
 
   in_ct journalctl -u "${UNIT}" --since "@${svc_start}" -o short-unix --no-pager > "${OUT}/journal.txt"
+  # The engine writes its per-request lines to its own log, not the journal: this start's part of it.
+  in_ct tail -n "+$(( log_before + 1 ))" "${engine_log}" > "${OUT}/engine.log"
   in_ct tar -C "${CT_OUT}" -cf - . | tar -C "${OUT}/client" -xf -
   summarize "${OUT}"
   log "done: ${OUT}; ${UNIT} keeps serving"
