@@ -15,6 +15,7 @@ which logs each guest's CPU time instead.
 | [`membench.sh`](membench.sh) | STREAM 5.10 at 8–64 threads and a pointer-chase latency, built into `/root/membench` |
 | [`membench-sustained.sh`](membench-sustained.sh) | `membench.sh`'s STREAM back to back for a set time, each pass beside the DIMM temperatures |
 | [`membench-kernels.sh`](membench-kernels.sh) | STREAM with ordinary and with non-temporal stores ([`membench-stream-nt.c`](membench-stream-nt.c)), and a read-only pass ([`membench-readbw.c`](membench-readbw.c)), in rotated rounds behind a DIMM-temperature gate; run from a harness staged by [`../push-harness.sh`](../push-harness.sh) |
+| [`decode-under-load.sh`](decode-under-load.sh) | CT 125's DeepSeek decode while cores 0–7 run nothing, `membench-readbw.c` (memory reads) or [`cpuspin.c`](cpuspin.c) (arithmetic only), with the package's power and the cores' clocks; runs with CT 125 up and every other guest shut down |
 | [`bios-check.sh`](bios-check.sh) | Run on the Mac: reads BIOS attributes over Redfish and checks them against expected values ([changing a setting](#changing-a-bios-setting)) |
 
 ## Test records
@@ -26,6 +27,8 @@ Plans and results of each test campaign, per [TEST-RECORDS.md](../TEST-RECORDS.m
 | 2026-11-18 | [Store types and read-only bandwidth](../runs/2026-11-18-memory-bandwidth.md) | done |
 | 2026-11-19 | [Read bandwidth at 64 threads](../runs/2026-11-19-memory-read-64-threads.md) | done |
 | 2026-11-19 | [BIOS settings and read bandwidth](../runs/2026-11-19-memory-bios-settings.md) | done |
+| 2026-12-01 | [DeepSeek decode under memory load](../runs/2026-12-01-deepseek-decode-memory-load.md) | done |
+| 2026-12-01 | [DeepSeek decode under memory load or CPU load](../runs/2026-12-01-deepseek-decode-load-clocks.md) | done |
 
 ## Bandwidth
 
@@ -107,6 +110,17 @@ them back:
 The values are named after the attribute, such as `CbsDfCmnDramNpsNPS4`, `CbsCmnApbdis1` and
 `CbsCmnGnbSMUDfCstatesDisabled`. `bios-check.sh` reads the BMC login from a curl netrc file,
 `~/.config/bmc/romed8.netrc` by default (`BMC_NETRC`), mode 600 and outside the repository.
+
+## DeepSeek decode and memory load
+
+CT 125's DeepSeek engine computes about half the experts of each token on the CPU, from a 277.7 GB copy in RAM.
+On 2026-12-01, with NPS1 and the engine as served, decode slowed by 11–16% while `membench-readbw.c` read about
+49 GB/s on cores 0–7, a third of what the host can read, and by 0.9–1.5% while `cpuspin.c` kept the same cores busy at
+the same package power without reading memory, though it cut the engine's cores' clock by 6.4%
+([first run](../runs/2026-12-01-deepseek-decode-memory-load.md),
+[control](../runs/2026-12-01-deepseek-decode-load-clocks.md)). Its CPU lane responds to memory, not to its clock.
+As built, the engine cannot use NPS4: it splits experts into at most two parts and binds part `X` to Linux node `X`,
+while under NPS4 CT 125's cores sit on nodes 1–3.
 
 ## DIMM thermal throttle
 
