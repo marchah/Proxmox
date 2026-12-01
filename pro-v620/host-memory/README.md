@@ -27,7 +27,7 @@ Plans and results of each test campaign, per [TEST-RECORDS.md](../TEST-RECORDS.m
 | 2026-11-18 | [Store types and read-only bandwidth](../runs/2026-11-18-memory-bandwidth.md) | done |
 | 2026-11-19 | [Read bandwidth at 64 threads](../runs/2026-11-19-memory-read-64-threads.md) | done |
 | 2026-11-19 | [BIOS settings and read bandwidth](../runs/2026-11-19-memory-bios-settings.md) | done |
-| 2026-12-01 | [DeepSeek decode under memory load](../runs/2026-12-01-deepseek-decode-memory-load.md) | planned |
+| 2026-12-01 | [DeepSeek decode under memory load](../runs/2026-12-01-deepseek-decode-memory-load.md) | done |
 
 ## Bandwidth
 
