@@ -319,8 +319,8 @@ def window(t0, t1):
     return [mean([r[i] for r in s]) for i in range(1, 6)] if s else [None] * 5
 
 # The engine's lines for this start, in order and without timestamps. A request is one engine call, or two when the
-# server closes the thinking at its cap and calls again for the answer: that call reuses the first one's prompt
-# whole. The first request is the readiness check's single token.
+# server closes the thinking at its cap and calls again for the answer: that call reuses at least the first one's
+# prompt (sometimes its thinking too) and extends it. The first request is the readiness check's single token.
 srv, prev = [], None
 for line in (out / "engine.log").read_text().split("\n"):
     m = re.search(r"maya ds4 serve: prompt (\d+) tokens = (\d+) reused .*?\b(\d+) generated in (\d+) ms"
@@ -328,7 +328,7 @@ for line in (out / "engine.log").read_text().split("\n"):
     if not m:
         continue
     p, r, g, ms, lane = int(m[1]), int(m[2]), int(m[3]), int(m[4]), float(m[5])
-    if prev and r == prev[0] and p >= prev[0] + prev[1]:
+    if prev and r > 0 and r >= prev[0] and p >= prev[0] + prev[1]:
         srv[-1] = {k: srv[-1][k] + v for k, v in (("gen", g), ("ms", ms), ("lane_w", lane * g), ("calls", 1))}
     else:
         srv.append({"gen": g, "ms": ms, "lane_w": lane * g, "calls": 1})
