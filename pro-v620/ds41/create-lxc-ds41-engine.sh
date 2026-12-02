@@ -147,7 +147,7 @@ create_container() {
 
   log "Creating LXC ${VMID} (${LXC_HOSTNAME}) from ${TEMPLATE}, mac=${MAC}"
   # nesting=1: systemd in an unprivileged container cannot start logind without it,
-  # and every SSH login then waits 25 s on D-Bus (see coder-runner).
+  # and every SSH login then waits 25 s on D-Bus.
   pct create "${VMID}" "${TEMPLATE_STORAGE}:vztmpl/${TEMPLATE}" \
     --hostname "${LXC_HOSTNAME}" \
     --cores "${CORES}" \

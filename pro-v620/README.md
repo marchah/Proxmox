@@ -19,10 +19,7 @@ The
 [thermal watchdog](gpu-thermal-watchdog/README.md) stops the owning service at
 102 °C junction / 101 °C memory and leaves it stopped until the cooling fault is resolved.
 
-`create-lxc-llama-swap-gpu2.sh` is a reference recipe for the retired CT 123
-runtime. Its model config needs explicit device selection before reuse alongside
-another GPU container. The [B550 fan controller](fan-control/README.md) targets
-the prior motherboard.
+The [B550 fan controller](fan-control/README.md) targets the prior motherboard.
 
 ## CT 120 provisioning
 
