@@ -25,7 +25,7 @@ guest agent, Docker from Docker's own apt repo, the Compose plugin, and Portaine
 ./docker-host/create-vm-docker-host.sh --reinstall-docker   # re-run ONLY the in-guest install
 VMID=310 VM_NAME=apps ./docker-host/create-vm-docker-host.sh
 MEMORY_MB=8192 CORES=6 DISK_SIZE=80G ./docker-host/create-vm-docker-host.sh
-PORTAINER_IMAGE=portainer/portainer-ce:2.45.3 ./docker-host/create-vm-docker-host.sh
+PORTAINER_IMAGE=portainer/portainer-ce:2.45.4 ./docker-host/create-vm-docker-host.sh
 ```
 
 ## First-time setup
