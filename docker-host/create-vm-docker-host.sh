@@ -60,7 +60,7 @@ SSH_KEY_FILE="${SSH_KEY_FILE:-/root/.ssh/docker-host}"
 # `docker pull` a newer tag + recreate; settings/users/stacks survive in the portainer_data
 # volume. Bump from https://hub.docker.com/r/portainer/portainer-ce/tags; Portainer's LTS
 # line is 2.45.x.
-PORTAINER_IMAGE="${PORTAINER_IMAGE:-portainer/portainer-ce:2.45.3}"
+PORTAINER_IMAGE="${PORTAINER_IMAGE:-portainer/portainer-ce:2.45.4}"
 PORTAINER_HTTPS_PORT="${PORTAINER_HTTPS_PORT:-9443}"
 # Where compose stacks are kept in the guest (a git clone of the stacks repo lands here too).
 STACKS_DIR="${STACKS_DIR:-/opt/stacks}"
