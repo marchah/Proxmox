@@ -313,14 +313,13 @@ through the container that serves it:
 | `GPU` | Container | Model | Regression slots | Workload slots | Agent depth | Results |
 | --- | --- | --- | --- | --- | --- | --- |
 | `1` (default) | CT 120 | Qwen3.6-35B-A3B | 4 × 64k | 2 × 128k | Each preset's | `pro-v620/results/llamacpp/` |
-| `2`, retired | CT 123 | Qwen3.8-Flash-Next | 1 × 64k | 1 × 64k | 56k | `pro-v620/results/llamacpp-gpu2/` |
-| `2`, `MODEL=glm53f`, retired | CT 123 | GLM-5.3-Flash, not deployed | 1 × 64k | 1 × 64k | 56k | `pro-v620/results/llamacpp-gpu2-glm53f/` |
 
-The `GPU=2` rows target CT 123 and are retired with it: CT 123 was removed on 2026-12-03.
-One 64k slot held neither agent preset's full depth, so GPU 2's sessions stopped at 56k.
+`GPU=2` stops with an error before touching anything: GPU 2 has no llama.cpp target since
+CT 123, which served Qwen3.8-Flash-Next there, was removed on 2026-12-03. CT 125 serves
+another engine and model on that card, whose results would not compare with this batch's.
 `MODEL` runs a model that is not deployed in the GPU's container, for a usage test; the
-`models` map in `ansible/benchmark.yml` holds its unit, helper and slot layout, and its
-directory's README says how to set the container up and restore it.
+`models` map in `ansible/benchmark.yml` holds its unit, helper and slot layout. It has no
+entry: `MODEL=glm53f`, GLM-5.3-Flash in CT 123, stops with an error too.
 
 Before changing anything, the batch checks that the container is serving its model and
 has its reload helper, and stops otherwise.
@@ -328,8 +327,6 @@ has its reload helper, and stops otherwise.
 | Command | Runs |
 | --- | --- |
 | `make bench` | GPU 1: regression items, agent sessions, document ingestion |
-| `make bench GPU=2` | Retired with CT 123: the same on GPU 2 |
-| `make bench GPU=2 MODEL=glm53f` | Retired with CT 123: the same on GPU 2 with GLM-5.3-Flash in Flash-Next's place |
 | `make bench SUITE=short` | Regression items only |
 | `make bench SUITE=workloads` | Agent sessions and document ingestion only |
 | `make bench INGEST=false` | Regression items and agent sessions |

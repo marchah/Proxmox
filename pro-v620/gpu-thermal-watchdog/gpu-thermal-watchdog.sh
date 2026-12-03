@@ -53,7 +53,7 @@ RESUME_CMD="${RESUME_CMD:-}"
 # PROTECT_CMD/RESUME_CMD override both. Keep this aligned with container passthrough.
 # The service `@container` stands for the whole container (pct stop), for a workload no
 # unit owns, such as the DeepSeek containers' runs (CT 125-127).
-GPU_SERVICE_MAP="${GPU_SERVICE_MAP-0000:03:00.0=120:llamacpp,0000:83:00.0=123:llamacpp-qwen38fn}"
+GPU_SERVICE_MAP="${GPU_SERVICE_MAP-0000:03:00.0=120:llamacpp,0000:83:00.0=125:@container}"
 # Leave the server DOWN after a trip (default) or auto-restart it once cooled.
 # Default false: reaching the trip temp means cooling could not keep up, so resuming
 # into the same load risks a loop — require a human to confirm it is safe.

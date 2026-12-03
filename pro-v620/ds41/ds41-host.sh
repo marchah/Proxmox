@@ -1,16 +1,14 @@
 #!/usr/bin/env bash
-# Hand GPU 2 (0000:83:00.0) between Flash-Next on CT 123 and one of the DeepSeek-V4.1-Flash
-# containers (README.md): CT 125 ds41-strata (Strata's engine), CT 126 ds41-llama (llama.cpp)
-# or CT 127 ds41-maya (Project Maya). Runs on the Proxmox HOST as root, after
-# create-lxc-ds41-engine.sh.
+# Hand GPU 2 (0000:83:00.0) to one of the DeepSeek-V4.1-Flash containers (README.md): CT 125
+# ds41-strata (Strata's engine, the one that serves), CT 126 ds41-llama (llama.cpp) or CT 127
+# ds41-maya (Project Maya). Runs on the Proxmox HOST as root, after create-lxc-ds41-engine.sh.
 #
-#   ./ds41-host.sh take <125|126|127>   # GPU 2 to that container; CT 123 and the other ones
-#                                       # stopped with autostart off
-#   ./ds41-host.sh restore              # all stopped and off the card; Flash-Next back on GPU 2
+#   ./ds41-host.sh take <125|126|127>   # GPU 2 to that container; the other ones stopped
+#                                       # with autostart off. `take 125` ends an A/B run.
 #   ./ds41-host.sh status
 #
-# Both directions keep the lab's two invariants, across a host reboot too: no two
-# containers own a card, and the thermal watchdog maps each card to the workload on it.
+# `take` keeps the lab's two invariants, across a host reboot too: no two containers own a
+# card, and the thermal watchdog maps each card to the workload on it.
 # The DeepSeek containers' GPU runs belong to no unit, so the map entry is `<ct>:@container`:
 # a trip stops the whole container. Only the container holding GPU 2 starts at boot. The
 # other ones can still be started by hand for CPU work, without the card and with
@@ -23,7 +21,6 @@
 set -Eeuo pipefail
 
 readonly DS_CTS="125 126 127"
-readonly CT123=123
 readonly LXC_CONF_DIR="${LXC_CONF_DIR:-/etc/pve/lxc}"
 readonly CT120_CONF="${CT120_CONF:-${LXC_CONF_DIR}/120.conf}"
 readonly STATE_DIR="${STATE_DIR:-/root/ds41}"
@@ -37,10 +34,6 @@ readonly GPU2_PCI='0000:83:00.0'
 readonly HOST_RESERVE_MIB="${HOST_RESERVE_MIB:-16384}"
 # A DeepSeek container's limit without GPU 2, as create-lxc-ds41-engine.sh creates it.
 readonly SHARED_MEMORY_MIB="${SHARED_MEMORY_MIB:-65536}"
-
-# Saved by the first `take`, put back and removed by `restore`.
-readonly CT123_ONBOOT_FILE="${STATE_DIR}/123.onboot.before-take"
-readonly MAP_FILE="${STATE_DIR}/watchdog-map.before-take"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 log() { printf '==> %s\n' "$*"; }
@@ -91,12 +84,12 @@ holds_gpu1() {  # <ct>
   grep -qE "^dev[0-9]+: /dev/dri/(${render}|${card})," "$(conf_of "$1")"
 }
 
-# The memory every running guest but <ct> and CT 123 leaves, less the host reserve.
+# The memory every running guest but <ct> leaves, less the host reserve.
 dev_memory_mib() {  # <ct>
   local total others=0 id m
   total=$(( $(awk '/^MemTotal:/ {print $2}' "$MEMINFO") / 1024 ))
   for id in $(pct list | awk 'NR > 1 && $2 == "running" {print $1}'); do
-    { [ "$id" = "$1" ] || [ "$id" = "$CT123" ]; } && continue
+    [ "$id" = "$1" ] && continue
     m="$(memory_of "$id")"
     others=$(( others + ${m:-512} ))
   done
@@ -202,7 +195,7 @@ preflight_take() {  # <ct>
   [[ " ${DS_CTS} " == *" ${ct} "* ]] || die "take one of: ${DS_CTS}"
   ct_exists "$ct" || die "CT ${ct} does not exist; create-lxc-ds41-engine.sh creates it"
   if grep -q "pci-${GPU2_PCI}-render" "$CT120_CONF" 2>/dev/null; then
-    die "CT 120 holds GPU 2 (two-card cutover); ../qwen38-flash-next/ct120-cutover.sh to-qwen36 first"
+    die "CT 120 holds GPU 2; remove its GPU 2 entries from ${CT120_CONF} first"
   fi
   for other in $DS_CTS; do
     ct_exists "$other" || continue
@@ -216,15 +209,6 @@ take() {  # <ct>
   local ct="$1" other restart=false mem
   preflight_take "$ct"
   install -d -m 0700 "$STATE_DIR"
-  [ -f "$CT123_ONBOOT_FILE" ] || onboot_of "$CT123" >"$CT123_ONBOOT_FILE"
-  [ -f "$MAP_FILE" ] || current_map >"$MAP_FILE"
-
-  if [ "$(ct_state "$CT123")" = running ]; then
-    log "stopping CT ${CT123} (Flash-Next)"
-    pct shutdown "$CT123" --timeout 180 || pct stop "$CT123"
-  fi
-  pct set "$CT123" --onboot 0
-  log "CT ${CT123} stopped, autostart off (was onboot=$(cat "$CT123_ONBOOT_FILE"))"
   for other in $DS_CTS; do
     [ "$other" = "$ct" ] || release "$other"
   done
@@ -245,23 +229,6 @@ take() {  # <ct>
   [ "$(hip_devices "$ct")" = 1 ] || die "ROCm does not list exactly one GPU in CT ${ct}"
 }
 
-restore() {
-  local ct onboot=1
-  install -d -m 0700 "$STATE_DIR"
-  for ct in $DS_CTS; do release "$ct"; done
-  if [ -s "$MAP_FILE" ]; then
-    set_watchdog_map "$(cat "$MAP_FILE")"
-  else
-    log "WARN: no saved watchdog map; check it names CT ${CT123}'s Flash-Next unit"
-  fi
-  [ -f "$CT123_ONBOOT_FILE" ] && onboot="$(cat "$CT123_ONBOOT_FILE")"
-  pct set "$CT123" --onboot "$onboot"
-  log "starting CT ${CT123}; its enabled Flash-Next engine loads"
-  pct start "$CT123"
-  rm -f "$CT123_ONBOOT_FILE" "$MAP_FILE"
-  log "CT ${DS_CTS// / and } stay stopped; start one without the GPU, or run take again"
-}
-
 status() {
   local ct d pci
   for ct in $DS_CTS; do
@@ -273,7 +240,6 @@ status() {
       echo "  ROCm lists $(hip_devices "$ct") GPU(s)"
     fi
   done
-  printf -- '--- CT %s: %s, onboot=%s ---\n' "$CT123" "$(ct_state "$CT123")" "$(onboot_of "$CT123")"
   echo "--- watchdog map: $(current_map) ---"
   for pci in "$GPU1_PCI" "$GPU2_PCI"; do
     d="/sys/bus/pci/devices/${pci}"
@@ -285,8 +251,7 @@ status() {
 
 case "${1:-status}" in
   take) require_root; take "${2:-}" ;;
-  restore) require_root; restore ;;
   status) ;;
-  *) die "usage: $0 {take <125|126|127>|restore|status}" ;;
+  *) die "usage: $0 {take <125|126|127>|status}" ;;
 esac
 status

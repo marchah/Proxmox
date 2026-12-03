@@ -9,16 +9,20 @@
 # non-speculative control and MTP at draft lengths 2, 3 and 4, since the best length can
 # differ by backend. Arms rotate every repetition so drift spreads evenly.
 #
-# When it finishes or fails, the card returns to the host and CT 123's model service is
-# re-enabled. `systemctl stop` on the unit kills that restore along with the run; follow it with card.sh restore.
+# When it finishes or fails, the card returns to the host and CT's model service (CT_SERVICE)
+# is re-enabled. `systemctl stop` on the unit kills that restore along with the run; follow it
+# with card.sh restore. CT and CT_SERVICE are required: the runs used CT 123, removed 2026-12-03.
 #
-#   systemd-run --unit=rocm-ab-spec --collect bash rocm-ab/run-spec.sh
+#   systemd-run --unit=rocm-ab-spec --collect -E CT=<ct> -E CT_SERVICE=<unit> bash rocm-ab/run-spec.sh
 #   ONLY='vk/mtp-n3-q8|rocm/mtp-n3-q8' REPS=1 ...      # a smoke subset
 set -Eeuo pipefail
 
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 VMID="${VMID:-301}"
-CT="${CT:-123}"; CT_SERVICE="${CT_SERVICE:-llamacpp-qwen38fn}"
+# No defaults for the container and its unit; card.sh reads them too.
+CT="${CT:-}"; CT_SERVICE="${CT_SERVICE:-}"
+[ -n "$CT" ] && [ -n "$CT_SERVICE" ] || { echo "usage: CT=<ct> CT_SERVICE=<unit> $0" >&2; exit 2; }
+export CT CT_SERVICE
 REPS="${REPS:-3}"
 RUN="${RUN:-/root/rocm-ab/results/spec-$(date -u +%Y%m%dT%H%M%SZ)}"
 CTX="${CTX:-262144}"; PARALLEL="${PARALLEL:-2}"

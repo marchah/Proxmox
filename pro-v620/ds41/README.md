@@ -75,9 +75,10 @@ come in as `git bundle`s (`build-tree.sh`). CT 125's server config lives in CT 1
 
 ```bash
 ./ds41-host.sh take <125|126|127>   # GPU 2 to that container
-./ds41-host.sh restore              # retired: all off the card, then CT 123 started on GPU 2
 ./ds41-host.sh status
 ```
+
+CT 125 is GPU 2's default holder, so `take 125` ends an A/B run on CT 126 or CT 127.
 
 `take` releases the other DeepSeek containers:
 stopped, autostart off, 64 GiB, no GPU entries. It maps GPU 2 to `<ct>:@container` in the
@@ -92,10 +93,6 @@ policy for GPU` ([Strata README](../strata/README.md)).
 `take` keeps the lab's invariants, across a host reboot too: no two containers own a card,
 only the card's owner starts at boot, and the watchdog maps each card to the workload on it.
 It refuses while CT 120 holds GPU 2 or a DeepSeek container holds GPU 1.
-
-The script predates CT 123's removal on 2026-12-03 and still names it: `take` first stops
-CT 123 and sets its autostart off, saving the old value in `/root/ds41/`, and `status`
-prints its state. `restore` gave GPU 2 back to CT 123 and is retired with it.
 
 `ds41-host-test.sh` runs `ds41-host.sh` against a mocked host.
 

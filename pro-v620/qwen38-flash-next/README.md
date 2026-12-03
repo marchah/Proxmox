@@ -70,7 +70,7 @@ pct exec 123 -- systemctl restart llamacpp-qwen38fn
 pct exec 123 -- systemctl status llamacpp-qwen38fn
 curl http://gpu2:1234/v1/models
 # Restart at another context/slot layout and wait until it serves; the benchmark
-# batch uses this (`make bench GPU=2`):
+# batch used this (`make bench GPU=2`, which now stops with an error):
 pct exec 123 -- /usr/local/bin/llamacpp-qwen38fn-reload 65536 1
 ```
 
@@ -178,9 +178,10 @@ Plans and results of each test campaign, per [TEST-RECORDS.md](../TEST-RECORDS.m
 
 ## Benchmark tools
 
-These tools are not tied to Flash-Next, but their defaults (`UNIT=llamacpp-qwen38fn`,
-`N_BLOCKS=48`) and the `VMID=123` examples below are. Set `VMID`, `UNIT` and `N_BLOCKS` for
-the container and model under test.
+These tools are not tied to Flash-Next. `placement-sweep.sh` requires `VMID` and `UNIT`, the
+container and its model unit; its `N_BLOCKS` and `NCMOE_LIST` default to Flash-Next's 48
+blocks, so set them for another model. `thermal-guard.sh` stops `UNIT` on a trip only when it
+is set.
 
 Stage this directory on the host with [`../push-harness.sh`](../push-harness.sh) and
 run it from `/root/harness/<sha12>/pro-v620/qwen38-flash-next/`; the sweep refuses an
@@ -199,7 +200,7 @@ starts no further cell, leaves the server stopped, and refuses to start until th
 is removed after cooling is checked.
 
 ```bash
-VMID=123 ./thermal-guard.sh
+VMID=<ct> UNIT=<unit> ./thermal-guard.sh
 ```
 
 In the sweep shell, after preparing the intended container/GPU configuration, pass a
@@ -210,15 +211,15 @@ cell's own `DEPTHS`, `STREAMS`, which adds a `concurrency-probe.py` run with tha
 streams, and `DEVICE`, the card a one-GPU cell runs on. `VK_DEVICES` limits the cards the
 server sees (`GGML_VK_VISIBLE_DEVICES`), so a one-card cell in a two-card container gets
 `dio`'s pinned memory on its own card. `CONFIGS`, a list of `NCMOE[:CACHE]` entries, is the
-short form. `UNIT` points the sweep, `thermal-guard.sh` and `capture-env.sh` at another
+short form. `UNIT` points the sweep, `thermal-guard.sh` and `capture-env.sh` at the
 model's unit; [GLM-5.3-Flash](../glm53-flash/README.md#test-setup) uses
 `UNIT=llamacpp-glm53f N_BLOCKS=46`. `PROBE_CHAT=true` sends both probes' prompts through
 `/v1/chat/completions` instead of `/completion`, with the same text and sampling; results
 compare only with other sweeps in the same mode.
 
 ```bash
-VMID=123 CELLS=runs/2026-10-08-threads-concurrency.cells DEPTHS="0,8000" ./placement-sweep.sh
-VMID=123 CONFIGS="34 40 48" ./placement-sweep.sh
+VMID=<ct> UNIT=<unit> CELLS=runs/<record>.cells DEPTHS="0,8000" ./placement-sweep.sh
+VMID=<ct> UNIT=<unit> CONFIGS="34 40 48" ./placement-sweep.sh
 ```
 
 Settings for longer tasks:

@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Sweep MoE server configurations in one container and report, per cell, decode/prefill by
-# prompt class and context depth plus per-card VRAM and GTT. Qwen3.8-Flash-Next by default;
-# UNIT picks another model's unit (llamacpp-glm53f, from ../glm53-flash/).
+# prompt class and context depth plus per-card VRAM and GTT. VMID (the container) and UNIT
+# (its llamacpp-* model unit) are required. N_BLOCKS and NCMOE_LIST default to
+# Qwen3.8-Flash-Next's 48 blocks; set them for another model.
 # Runs on the Proxmox HOST as root, from this directory.
 #
-#   VMID=120 CELLS=runs/<record>.cells ./placement-sweep.sh   # cells defined in a file
-#   VMID=123 CONFIGS="34 34:auto 40:auto 48:leave12288" DEPTHS=0,8000 ./placement-sweep.sh
-#   NCMOE_LIST="20 28 34" CTX=65536 ./placement-sweep.sh
-#   VMID=123 UNIT=llamacpp-glm53f N_BLOCKS=46 CONTRACT_EFFORTS=none,low,high,max \
+#   VMID=<ct> UNIT=<unit> CELLS=runs/<record>.cells ./placement-sweep.sh   # cells in a file
+#   VMID=<ct> UNIT=<unit> CONFIGS="34 34:auto 40:auto 48:leave12288" DEPTHS=0,8000 ./placement-sweep.sh
+#   VMID=<ct> UNIT=<unit> NCMOE_LIST="20 28 34" CTX=65536 ./placement-sweep.sh
+#   VMID=<ct> UNIT=llamacpp-glm53f N_BLOCKS=46 CONTRACT_EFFORTS=none,low,high,max \
 #     CELLS=../glm53-flash/runs/<record>.cells ./placement-sweep.sh
 #
 # A CELLS file holds one cell per line, `LABEL KEY=VALUE ...` with shell-quoted values, run in
@@ -54,9 +55,10 @@
 #     *service*; this sweep restarts that service itself, so keep an independent guard.
 set -Eeuo pipefail
 
-VMID="${VMID:-120}"
-# The container's model unit. Its env file is /etc/<unit>.env, which its launcher sources.
-UNIT="${UNIT:-llamacpp-qwen38fn}"
+# The container, and its model unit. No defaults: both are required. The unit's env file is
+# /etc/<unit>.env, which its launcher sources.
+VMID="${VMID:-}"
+UNIT="${UNIT:-}"
 PORT="${PORT:-1234}"
 CTX="${CTX:-65536}"
 PARALLEL="${PARALLEL:-1}"
@@ -130,6 +132,8 @@ readonly ENVFILE="/etc/${UNIT}.env"
 die() { echo "ERROR: $*" >&2; exit 1; }
 log() { printf '==> %s\n' "$*"; }
 
+[ -n "$VMID" ] && [ -n "$UNIT" ] \
+  || die "usage: VMID=<ct> UNIT=<llamacpp-* unit> [CELLS=<file> | CONFIGS=...] $0 (see its header)"
 [[ "$UNIT" =~ ^llamacpp-[a-z0-9-]+$ ]] || die "UNIT must name a llamacpp-* unit"
 [[ "$N_BLOCKS" =~ ^[0-9]+$ ]] || die "N_BLOCKS must be a number"
 case "$PROBE_CHAT" in true | false) ;; *) die "PROBE_CHAT must be true or false" ;; esac

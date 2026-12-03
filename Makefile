@@ -1,14 +1,14 @@
 # Benchmark orchestration shortcuts around the Ansible playbook.
-# Run from the repo root, e.g. `make bench` or `make bench GPU=2 SUITE=short`.
+# Run from the repo root, e.g. `make bench` or `make bench SUITE=short`.
 # (ansible.cfg here sets the default inventory, so no -i is needed.)
 
 PLAYBOOK := ansible/benchmark.yml
 SECRETS  := ansible/secrets.yml
-# GPU=1 benchmarks CT 120 (0000:03:00.0), GPU=2 CT 123 (0000:83:00.0). PARALLEL
-# defaults per GPU in ansible/benchmark.yml (GPU 1: 4, GPU 2: 1).
+# GPU=1 benchmarks CT 120 (0000:03:00.0). GPU=2 stops in the playbook: its llama.cpp target,
+# CT 123, was removed on 2026-12-03. PARALLEL defaults per GPU in ansible/benchmark.yml.
 GPU      ?= 1
-# MODEL runs a model that is not deployed in the GPU's container, e.g. MODEL=glm53f with
-# GPU=2 (GLM-5.3-Flash on CT 123, set up per pro-v620/glm53-flash/README.md).
+# MODEL runs a model that is not deployed in the GPU's container (the `models` map in
+# ansible/benchmark.yml); none is defined since MODEL=glm53f went with CT 123.
 MODEL    ?=
 PARALLEL ?=
 RUNTIME  ?= llamacpp
@@ -40,7 +40,7 @@ check: ## Syntax-check the playbook
 smoke: ## Plumbing test: push suite + reload model, run NO benchmarks (GPU, PARALLEL overridable)
 	ansible-playbook $(PLAYBOOK) $(TARGET) -e '{"benchmarks": []}'
 
-bench: ## Run the batch (GPU=1|2, MODEL, SUITE=full|short|workloads, AGENT/INGEST=false, PARALLEL, ALLOW_DIRTY)
+bench: ## Run the batch (GPU=1, MODEL, SUITE=full|short|workloads, AGENT/INGEST=false, PARALLEL, ALLOW_DIRTY)
 	ansible-playbook $(PLAYBOOK) -e @$(SECRETS) $(TARGET) $(SELECT)
 
 context-sweep: ## Run the context-length sweep on top of the batch (same flags as bench)

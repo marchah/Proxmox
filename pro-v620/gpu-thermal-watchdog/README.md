@@ -76,17 +76,16 @@ journalctl -u gpu-thermal-watchdog -f          # watch it live
 | `RESUME_C` | `95` | re-arm / auto-resume below this (°C) |
 | `POLL_SECS` | `2` | poll interval |
 | `WATCHDOG_ACTION` | `stop` | `stop` the owning service, or `warn` (log only — for testing) |
-| `GPU_SERVICE_MAP` | `0000:03:00.0=120:llamacpp,0000:83:00.0=123:llamacpp-qwen38fn` | per-GPU `PCI=VMID:service` — stop the card's OWNING service (unmapped card → stop all). The service `@container` stops the whole container (`pct stop`), for a workload no unit owns, such as [the DeepSeek containers' runs](../ds41/README.md) (CT 125, CT 126); an already-stopped container counts as stopped |
+| `GPU_SERVICE_MAP` | `0000:03:00.0=120:llamacpp,0000:83:00.0=125:@container` | per-GPU `PCI=VMID:service` — stop the card's OWNING service (unmapped card → stop all). The service `@container` stops the whole container (`pct stop`), for a workload no unit owns, such as [the DeepSeek containers' runs](../ds41/README.md) (CT 125-127); an already-stopped container counts as stopped |
 | `LLM_CT_VMID` / `LLM_SERVICE` | `120` / `llamacpp` | **legacy** single service, used only if `GPU_SERVICE_MAP` is empty |
 | `PROTECT_CMD` / `RESUME_CMD` | *(empty)* | override the stop/start command (run via `bash -c`) |
 | `AUTO_RESUME` | `false` | restart the service once cooled instead of leaving it down |
 
 After editing: `systemctl restart gpu-thermal-watchdog`.
 
-The default `GPU_SERVICE_MAP` still names CT 123's Flash-Next unit, retired with CT 123 on
-2026-12-03. The live map comes from [`ds41-host.sh take`](../ds41/README.md#gpu-2-ds41-hostsh),
-which writes GPU 2's entry for the container it hands the card to:
-`0000:03:00.0=120:llamacpp,0000:83:00.0=125:@container` while CT 125 holds it.
+The default `GPU_SERVICE_MAP` is the map while CT 125 holds GPU 2.
+[`ds41-host.sh take`](../ds41/README.md#gpu-2-ds41-hostsh) rewrites GPU 2's entry in the
+installed env file for the container it hands the card to.
 
 ### Testing it without cooking a card
 

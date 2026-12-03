@@ -17,9 +17,10 @@ LOG="${LOG:-/root/qwen38-flash-next/guard.log}"
 # What to kill. Defaults cover a hand-started server and llama-bench, not the managed
 # unit (leave that to the production watchdog).
 PATTERNS="${PATTERNS:-llama-bench llama-server}"
-# VMID=<ct> guards only that container's cards and acts only inside it, so a sweep on
-# CT 123 cannot take down CT 120's production server. Unset, it watches both cards and
-# acts in whichever running container owns the hot card.
+# VMID=<ct> guards only that container's cards and acts only inside it, so a sweep in
+# another container cannot take down CT 120's production server. Unset, it watches both
+# cards (or CARDS) and acts in whichever running container owns the hot card, or on the host.
+# The undervolt, spec-ab and rocm-ab harnesses run it that way, the last inside a VM.
 VMID="${VMID:-}"
 if [ -n "$VMID" ]; then
   CARDS="$(pct config "$VMID" | { grep -oE 'pci-0000:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9]' || true; } | sed 's/^pci-//' | sort -u | paste -sd' ' -)"
@@ -29,8 +30,9 @@ CARDS="${CARDS:-0000:03:00.0 0000:83:00.0}"
 # placement-sweep.sh refuses to start a cell while this file exists, and does not restart
 # the server on exit. Remove it once cooling is checked.
 TRIP_FILE="${TRIP_FILE:-/root/qwen38-flash-next/THERMAL_TRIP}"
-# The model unit a sweep drives in the guarded container (placement-sweep.sh's UNIT).
-UNIT="${UNIT:-llamacpp-qwen38fn}"
+# The model unit a sweep drives in the guarded container (placement-sweep.sh's UNIT), stopped
+# on a trip after the PATTERNS processes. No default: empty stops no unit.
+UNIT="${UNIT:-}"
 
 mkdir -p "$(dirname "$LOG")"
 
@@ -56,7 +58,7 @@ hwmon_for() {
 for pci in $CARDS; do
   hwmon_for "$pci" >/dev/null || { echo "FATAL: no hwmon for ${pci} — refusing to run blind" >&2; exit 1; }
 done
-echo "$(date -u +%FT%TZ) guard armed: cards=[${CARDS}] limit=${LIMIT}C patterns=[${PATTERNS}] unit=${UNIT}" | tee -a "$LOG"
+echo "$(date -u +%FT%TZ) guard armed: cards=[${CARDS}] limit=${LIMIT}C patterns=[${PATTERNS}] unit=${UNIT:-none}" | tee -a "$LOG"
 
 while :; do
   for pci in $CARDS; do
@@ -90,7 +92,7 @@ while :; do
       if [ -n "$ct" ]; then
         for p in $PATTERNS; do pct exec "$ct" -- pkill -f "$p" || true; done
         # A sweep drives this unit; stopping it ends the cell.
-        pct exec "$ct" -- systemctl stop "$UNIT" 2>/dev/null || true
+        if [ -n "$UNIT" ]; then pct exec "$ct" -- systemctl stop "$UNIT" 2>/dev/null || true; fi
       else
         # No container owns the card: the load was started on the host.
         for p in $PATTERNS; do pkill -f "$p" || true; done
