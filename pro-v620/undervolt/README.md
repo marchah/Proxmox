@@ -90,9 +90,9 @@ Qwen3.6-35B-A3B, tg1024 at depth 8192, two interleaved rounds, medians.
 
 ```bash
 # Host, root. Stop the card's model service first; both leave the card at 0 mV.
-./ppl-determinism.sh 123 0000:83:00.0 8 -50        # CT 123's paths: set BIN, MODEL, WIKI
+./ppl-determinism.sh 123 0000:83:00.0 8 -50        # retired with CT 123 (removed 2026-12-03)
 ./ppl-determinism.sh 120 0000:03:00.0 5 -50        # defaults match CT 120
-./decode-power.sh 123 0000:83:00.0 2 0 -50 -100    # power below the cap, offsets interleaved
+./decode-power.sh 123 0000:83:00.0 2 0 -50 -100    # retired with CT 123: power below the cap, offsets interleaved
 ```
 
 **Deeper-undervolt sweep (2026-07-09, on the second V620 — see the

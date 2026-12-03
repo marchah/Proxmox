@@ -9,21 +9,22 @@ Use component READMEs for deployment commands, defaults, and measurements.
 - [README.md](README.md): the hardware, what each GPU serves with headline measurements,
   the component guides, guest inventory and VMID allocation.
 - [pro-v620/](pro-v620/README.md): CT 120, GPU passthrough and Qwen3.6 serving.
-- [qwen38-flash-next/](pro-v620/qwen38-flash-next/README.md): CT 123 and the optional
-  two-card CT 120 configuration, placement measurements and cutover procedure.
+- [qwen38-flash-next/](pro-v620/qwen38-flash-next/README.md): Qwen3.8-Flash-Next, retired
+  with CT 123 on 2026-12-03. Its placement measurements and test records, and the placement
+  sweep, thermal guard and VRAM residency tools.
 - [host-memory/](pro-v620/host-memory/README.md): the host's memory bandwidth (STREAM,
   read-only), the BIOS settings measured against it, and the DIMM thermal throttle.
-- [strata/](pro-v620/strata/README.md): the Strata engine (HIP, ROCm 10.0) in CT 123 beside
-  llama.cpp for Flash-Next; `use-engine.sh` switches the unit and the watchdog map together.
+- [strata/](pro-v620/strata/README.md): the Strata engine (HIP, ROCm 10.0) for Flash-Next in
+  CT 123, retired on 2026-12-03; its test records and sweep tools.
 - [glm53-flash/](pro-v620/glm53-flash/README.md): GLM-5.3-Flash model notes and test
   records; not deployed.
-- [maya/](pro-v620/maya/README.md): Project Maya (HIP) for GLM-5.3-Flash in CT 123, for its
-  test records; `ct123-test-host.sh` with `TEST_ENGINE=maya` sets the container up.
+- [maya/](pro-v620/maya/README.md): Project Maya (HIP) for GLM-5.3-Flash, tested in CT 123
+  before its removal; kept for its test records.
 - [mimo-v26-pro/](pro-v620/mimo-v26-pro/README.md): MiMo-V2.6-Pro-RL model notes, RAM fit
   and test records; not deployed.
 - [ds41/](pro-v620/ds41/README.md): CT 125-127, DeepSeek-V4.1-Flash on Strata's engine,
-  llama.cpp and Project Maya; `ds41-host.sh take <ct>` gives one of them GPU 2,
-  `restore` gives it back to CT 123.
+  llama.cpp and Project Maya; `ds41-host.sh take <ct>` gives one of them GPU 2. CT 125
+  serves; CT 126 and CT 127 take the card only for A/B runs.
 - [bench-runner/](bench-runner/README.md) and [ansible/](ansible/README.md): endpoint
   benchmarks, telemetry and reports.
 - [docker-host/](docker-host/README.md): provisioner for a Debian VM with Docker, Compose and Portainer.
@@ -67,7 +68,7 @@ The ROMED8-2T has two V620s on CPU-direct Gen4 x16 slots:
 | PCI address | Workload | Blower |
 | --- | --- | --- |
 | `0000:03:00.0` | CT 120 `llamacpp` | FAN5 |
-| `0000:83:00.0` | CT 125 `strata-deepseek` since 2026-10-31; CT 126 after `ds41-host.sh take 126`, CT 123's Flash-Next unit after `restore` | FAN4 |
+| `0000:83:00.0` | CT 125 `strata-deepseek` since 2026-10-31; CT 126 or CT 127 for A/B runs, after `ds41-host.sh take 126` or `take 127` | FAN4 |
 
 - The two cards are not interchangeable for measurements: compare a result only with
   others taken on the same card.
@@ -77,22 +78,20 @@ The ROMED8-2T has two V620s on CPU-direct Gen4 x16 slots:
 - Verify RADV sees the expected number of devices and the intended card holds the
   model. The startup guard catches CPU fallback, but not GTT spill. Read free VRAM
   and GTT together after a real request.
-- CT 120 and CT 123 must never own the same card. Use `ct120-cutover.sh` for the
-  two-card alternative: it changes passthrough, CT 123's `onboot` and the watchdog
-  service map together. `glm53-flash/ct123-test-host.sh` does the same in the other
-  direction for the GLM-5.3-Flash and MiMo-V2.6-Pro-RL tests, giving CT 123 both cards
-  while CT 120 stays off. `ds41/ds41-host.sh` gives GPU 2 to CT 125, CT 126 or CT 127 with
-  CT 123 stopped; the other switches refuse to run while any of them holds a card.
-- Both servers use `--reasoning off --reasoning-format auto`. The first disables
+- No two containers may own the same card. `ds41/ds41-host.sh` gives GPU 2 to CT 125,
+  CT 126 or CT 127, releases the other two, and changes passthrough, `onboot` and the
+  watchdog service map together. `ct120-cutover.sh`, `strata/use-engine.sh` and
+  `glm53-flash/ct123-test-host.sh` moved cards to and from CT 123 and are retired with it.
+- CT 120's llama-server uses `--reasoning off --reasoning-format auto`. The first disables
   thinking; the second removes empty think tags from response content. Revalidate
   response content and tool calls when changing these flags or the KV cache type.
 - CT 120 runs its model's MTP head (`--spec-type draft-mtp --spec-draft-n-max 3`) with
   q8_0 KV. Keep q8_0: at 262k, f16 KV spills ~2 GiB to GTT and decodes slower than no
   speculation. Measure a spec change at two concurrent streams too, not just one; see
   `pro-v620/spec-ab/`.
-- CT 123 runs Flash-Next's Q4_K_M MTP head at n-max 3 with `--load-mode dio` at
-  `-ncmoe 37`. `dio` pins the CPU experts as about 57 GiB of GTT, so the GTT total is not
-  spill there; read requested minus resident VRAM (`vram-residency-sampler.py`).
+- llama.cpp's `--load-mode dio` pins the CPU experts as GTT (about 57 GiB for Flash-Next
+  at `-ncmoe 37`), so the GTT total is not spill there; read requested minus resident VRAM
+  (`vram-residency-sampler.py`).
 - [gpu-blower-control/](pro-v620/gpu-blower-control/README.md) drives FAN4/FAN5 via
   IPMI; [undervolt/](pro-v620/undervolt/README.md) keeps both cards at stock 0 mV.
   −100 mV silently corrupts compute under prefill load. Qualify any offset with
@@ -130,10 +129,10 @@ The ROMED8-2T has two V620s on CPU-direct Gen4 x16 slots:
 - The in-container suite layers local model config, profile defaults and process
   env overrides, checks `/v1/models`, runs enabled targets, then writes JSON/JSONL
   results and `REPORT.md`/`SLO.md`. See `bench-runner/BENCHMARKS.md` for schemas.
-- `make bench` benchmarks GPU 1 through CT 120, or GPU 2 through CT 123 with `GPU=2`
-  (`MODEL=glm53f` runs GLM-5.3-Flash there, after `glm53-flash/` sets CT 123 up). It
-  ends with the agent-session and document-ingestion workloads, run at the server's
-  operational slots on real repository text; `SUITE=short` runs only the regression
-  items, `SUITE=workloads` only the workloads. See `bench-runner/BENCHMARKS.md`.
+- `make bench` benchmarks GPU 1 through CT 120. Its `GPU=2` entries (with or without
+  `MODEL=glm53f`) target CT 123 and are retired with it. It ends with the agent-session
+  and document-ingestion workloads, run at the server's operational slots on real
+  repository text; `SUITE=short` runs only the regression items, `SUITE=workloads` only
+  the workloads. See `bench-runner/BENCHMARKS.md`.
 - Wrappers in `/usr/local/bin` need a login shell through `pct exec`:
   `pct exec 200 -- bash -lc 'llm-bench-baseline'`.

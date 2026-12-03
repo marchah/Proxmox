@@ -312,6 +312,9 @@ lists the regex for each phase. To restage with the card already assigned to the
 
 ## Running a phase
 
+Retired with CT 123 on 2026-12-03: the phase scripts default to CT 123 and its Flash-Next
+unit (`CT`, `CT_SERVICE`), and that container no longer exists.
+
 ```sh
 # host, from /root/rocm-ab/src (pro-v620 layout)
 systemd-run --unit=rocm-ab-p1 --collect bash rocm-ab/run-phase.sh p1 A B

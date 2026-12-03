@@ -81,8 +81,9 @@ layer moved to the cards costs 7.17 GiB of VRAM and frees the same in RAM:
 
 ## Test setup
 
-The test record runs MiMo in CT 123 on both cards, in place of Flash-Next. Run from this
-directory on the Proxmox host as root:
+The test record ran MiMo in CT 123 on both cards, in place of Flash-Next. This setup is
+retired: CT 123 was removed on 2026-12-03. The steps below record how the test ran, from
+this directory on the Proxmox host as root:
 
 ```bash
 VMID=123 ./install.sh --download     # env, launcher, unit; download and verify 9 files

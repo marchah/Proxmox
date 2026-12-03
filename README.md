@@ -25,11 +25,13 @@ V620s ([fan-control/](pro-v620/fan-control/README.md), [gpu-ab-bench/](pro-v620/
 | Card | Container | Model | Engine |
 | --- | --- | --- | --- |
 | GPU 1, `0000:03:00.0` | CT 120 `llamacpp` | Qwen3.6-35B-A3B (35B total, 3B active), Unsloth UD-Q5_K_XL with its MTP head | llama.cpp on Vulkan (RADV), 262k context in two slots ([pro-v620/](pro-v620/README.md)) |
-| GPU 2, `0000:83:00.0` | CT 125 `ds41-strata`, since 2026-10-31 | DeepSeek-V4.1-Flash-1017, Unsloth UD-Q4_K_XL with the DSpark drafter | Strata's `strata-dsv41` on ROCm 10.1, 256K context ([ds41/](pro-v620/ds41/README.md)) |
+| GPU 2, `0000:83:00.0` | CT 125 `ds41-strata`, since 2026-10-31 | DeepSeek-V4.1-Flash-1017, Unsloth UD-Q4_K_XL with the DSpark drafter | Strata's `strata-dsv41` on ROCm 10.2, 256K context ([ds41/](pro-v620/ds41/README.md)) |
 
-From 2026-09-18 GPU 2 served Qwen3.8-Flash-Next (180B total, 6B active) from CT 123, with
-part of the experts in system RAM ([qwen38-flash-next/](pro-v620/qwen38-flash-next/README.md)).
-CT 123 is stopped while CT 125 holds the card.
+CT 126 `ds41-llama` (llama.cpp) and CT 127 `ds41-maya` (Project Maya) take GPU 2 only for
+A/B runs and are stopped otherwise. From 2026-09-18 to 2026-10-31 GPU 2 served
+Qwen3.8-Flash-Next (180B total, 6B active) from CT 123, with part of the experts in system
+RAM. That setup is retired: CT 123 was removed on 2026-12-03
+([qwen38-flash-next/](pro-v620/qwen38-flash-next/README.md)).
 
 ### GPU 1: Qwen3.6-35B-A3B
 
@@ -53,10 +55,10 @@ The cards now run at stock voltage ([below](#findings)), and CT 120 runs b12774 
 DeepSeek-V4.1-Flash's measurements live with the gfx1030 build of Strata's engine, in
 [marchah/strata-v620](https://github.com/marchah/strata-v620) (private).
 
-Qwen3.8-Flash-Next on GPU 2, 2026-10-16: Strata v0.1.44.1 decoded 49.2 t/s and read a
-23k-token prompt at 1,008 t/s, against 18.2 and 340 for CT 123's llama.cpp configuration.
-That was chat mode with 256-token replies, `--spec 5` and `STRATA_MMQ_KQ=1`. With both cards
-in a layer split, Strata decoded 59.7 t/s and read the prompt at 1,423 t/s
+Qwen3.8-Flash-Next, now retired, on GPU 2, 2026-10-16: Strata v0.1.44.1 decoded 49.2 t/s
+and read a 23k-token prompt at 1,008 t/s, against 18.2 and 340 for CT 123's llama.cpp
+configuration. That was chat mode with 256-token replies, `--spec 5` and `STRATA_MMQ_KQ=1`.
+With both cards in a layer split, Strata decoded 59.7 t/s and read the prompt at 1,423 t/s
 ([record](pro-v620/qwen38-flash-next/runs/2026-10-16-strata.md#stage-8-against-llamacpp)).
 
 ### The earlier RX 6700 XT
@@ -110,9 +112,9 @@ stream and about 80 t/s total at four concurrent streams. LM Studio on the same 
 | Guide | Covers |
 | --- | --- |
 | [pro-v620/](pro-v620/README.md) | The V620s: passthrough, CT 120's provisioner and settings, recovery after a DRM renumber |
-| [qwen38-flash-next/](pro-v620/qwen38-flash-next/README.md) | Qwen3.8-Flash-Next: CPU/GPU placement, CT 123, the two-card alternative |
+| [qwen38-flash-next/](pro-v620/qwen38-flash-next/README.md) | Qwen3.8-Flash-Next, retired with CT 123 on 2026-12-03: its CPU/GPU placement measurements, and the sweep tools and thermal guard |
 | [host-memory/](pro-v620/host-memory/README.md) | The host's memory bandwidth, the BIOS settings that act on it, and the DIMM thermal throttle |
-| [strata/](pro-v620/strata/README.md) | The Strata engine on HIP (ROCm 10.0) beside llama.cpp in CT 123 |
+| [strata/](pro-v620/strata/README.md) | The Strata engine on HIP (ROCm 10.0) for Flash-Next in CT 123, retired on 2026-12-03, and its sweep tools |
 | [ds41/](pro-v620/ds41/README.md) | CT 125-127: DeepSeek-V4.1-Flash on Strata's engine, llama.cpp and Project Maya, and moving GPU 2 between containers |
 | [glm53-flash/](pro-v620/glm53-flash/README.md), [maya/](pro-v620/maya/README.md), [mimo-v26-pro/](pro-v620/mimo-v26-pro/README.md) | GLM-5.3-Flash and MiMo-V2.6-Pro-RL: tested, not deployed |
 | [spec-ab/](pro-v620/spec-ab/README.md) | Speculative decoding on CT 120: MTP, draft length, DFlash |
@@ -128,7 +130,6 @@ stream and about 80 t/s total at four concurrent streams. LM Studio on the same 
 | ID | Name | Service | Guide |
 | --- | --- | --- | --- |
 | CT 120 | `llamacpp` | Qwen3.6-35B-A3B on GPU 1, API `:1234` | [pro-v620/](pro-v620/README.md) |
-| CT 123 | `gpu2` | Qwen3.8-Flash-Next on GPU 2, API `:1234`; stopped while a DeepSeek container (CT 125-127) holds the card | [qwen38-flash-next/](pro-v620/qwen38-flash-next/README.md) |
 | CT 125 | `ds41-strata` | DeepSeek-V4.1-Flash on upstream Strata's engine (`strata-dsv41`), API `:1234` | [ds41/](pro-v620/ds41/README.md) |
 | CT 126 | `ds41-llama` | DeepSeek-V4.1-Flash on llama.cpp, the comparison engine; started only for a run | [ds41/](pro-v620/ds41/README.md) |
 | CT 127 | `ds41-maya` | DeepSeek-V4.1-Flash on Project Maya's engine (`maya-ds4`), the comparison engine; started only for a run | [ds41/](pro-v620/ds41/README.md) |
@@ -151,9 +152,9 @@ stream and about 80 t/s total at four concurrent streams. LM Studio on the same 
 | `Synology-Backup` (NFS) | A NAS share | Weekly vzdump archives |
 
 The GGUF store is an LVM-thin pool on the whole NVMe holding one ext4 volume,
-`models/shared`, sized to the whole pool and mounted at `/mnt/models`. CT 120 and
-CT 123 both bind `/mnt/models/store` (owned by UID 1000) at `/models`; the unprivileged
-CT 125-127 bind it read-only. Each GGUF is
+`models/shared`, sized to the whole pool and mounted at `/mnt/models`. CT 120 binds
+`/mnt/models/store` (owned by UID 1000) at `/models`; the unprivileged CT 125-127 bind it
+read-only. Each GGUF is
 stored once, and survives `pct destroy`. It is not ZFS: the ARC would cache the
 mmapped GGUFs a second time next to the page cache. Its `/etc/fstab` entry:
 
@@ -161,12 +162,12 @@ mmapped GGUFs a second time next to the page cache. Its `/etc/fstab` entry:
 /dev/models/shared /mnt/models ext4 defaults,noatime,nofail,x-systemd.before=pve-guests.service 0 2
 ```
 
-- A bind mount blocks `pct snapshot` for both containers. vzdump skips it.
-- `llamacpp` is UID 1000 in both containers, so either one can write the store. Don't
-  download the same file from both at once.
+- A bind mount blocks `pct snapshot` for every container that has one. vzdump skips it.
+- `llamacpp` is UID 1000 in CT 120, so CT 120 can write the store. CT 125-127 write only
+  its `dev/` folder, which they mount at `/models-dev`.
 - The fstab entry uses `nofail`, so a missing NVMe does not stop the host booting:
-  `store/` is then absent and both containers refuse to start instead of serving an
-  empty `/models`. `nofail` also drops the mount's boot ordering, so the entry adds
+  `store/` is then absent and CT 120 refuses to start instead of serving an empty
+  `/models`. `nofail` also drops the mount's boot ordering, so the entry adds
   `x-systemd.before=pve-guests.service` to make guest autostart wait for it.
 - Proxmox offers `models` as a target for guest disks. Keep them off it: the store
   volume takes the whole pool, so another volume would overcommit it.
@@ -184,8 +185,8 @@ and `--help`. From a checkout on the host:
 ./docker-host/create-vm-docker-host.sh
 ```
 
-Flash-Next installs into an existing container; use its
-[deployment guide](pro-v620/qwen38-flash-next/README.md#deployment).
+The DeepSeek containers have their own provisioner
+([ds41/](pro-v620/ds41/README.md#create)).
 GPU folders own their model/runtime assumptions, including passthrough, memory
 sizing and flags. Read the component guide before provisioning.
 

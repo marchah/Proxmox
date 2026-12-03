@@ -30,8 +30,8 @@ check the blower, wiring and airflow before restarting. See
 
 - Watches `junction` + `mem` on every configured V620 every `POLL_SECS` (default 2 s).
 - On a trip: stops the service that **owns the over-temp card** (per `GPU_SERVICE_MAP`:
-  GPU 1 → `llamacpp` in CT 120, GPU 2 → `llamacpp-qwen38fn` in CT 123) — **both if both are
-  hot**, so it never sheds the wrong card's load. An over-temp card not in the map stops
+  GPU 1 → `llamacpp` in CT 120, GPU 2 → the whole of CT 125, `125:@container`) — **both if
+  both are hot**, so it never sheds the wrong card's load. An over-temp card not in the map stops
   **every** mapped service (conservative). Logs `CRITICAL`, keeps the stop asserted while
   hot (idempotent).
 - **Leaves the server stopped** after cooling (default). Reaching the trip means
@@ -82,6 +82,11 @@ journalctl -u gpu-thermal-watchdog -f          # watch it live
 | `AUTO_RESUME` | `false` | restart the service once cooled instead of leaving it down |
 
 After editing: `systemctl restart gpu-thermal-watchdog`.
+
+The default `GPU_SERVICE_MAP` still names CT 123's Flash-Next unit, retired with CT 123 on
+2026-12-03. The live map comes from [`ds41-host.sh take`](../ds41/README.md#gpu-2-ds41-hostsh),
+which writes GPU 2's entry for the container it hands the card to:
+`0000:03:00.0=120:llamacpp,0000:83:00.0=125:@container` while CT 125 holds it.
 
 ### Testing it without cooking a card
 

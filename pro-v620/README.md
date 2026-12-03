@@ -8,9 +8,10 @@ both on CPU-direct Gen4 x16 slots. Deployment since 2026-10-31:
 | `0000:03:00.0` | CT 120 `llamacpp` | Qwen3.6-35B-A3B, `llamacpp.service`, API `:1234` |
 | `0000:83:00.0` | CT 125 `ds41-strata` | [DeepSeek-V4.1-Flash](ds41/README.md), `strata-deepseek.service`, API `:1234` |
 
-CT 123 `gpu2` ([Qwen3.8-Flash-Next](qwen38-flash-next/README.md)) served `0000:83:00.0`
-from 2026-09-18 and is stopped while a DeepSeek container (CT 125-127) holds the card;
-`ds41/ds41-host.sh restore` gives it back.
+CT 126 `ds41-llama` and CT 127 `ds41-maya` take `0000:83:00.0` only for A/B runs
+(`ds41/ds41-host.sh take 126` or `take 127`) and are stopped otherwise. CT 123 `gpu2`
+served [Qwen3.8-Flash-Next](qwen38-flash-next/README.md) on that card from 2026-09-18 to
+2026-10-31; that setup is retired, and CT 123 was removed on 2026-12-03.
 
 Each card has a 9733 blower controlled by [gpu-blower-control](gpu-blower-control/README.md)
 over IPMI: FAN5 cools `03:00.0`, FAN4 cools `83:00.0`. Both run at stock voltage: the
@@ -131,9 +132,9 @@ pct stop 120 && pct start 120
 pct exec 120 -- /usr/local/bin/llamacpp-wait-health   # blocks until serving (guard passes)
 ```
 
-CT 123 takes the same repair for `0000:83:00.0`. Its DRM cgroup rule also names the two
-minors, for HIP: `strata/use-engine.sh strata` rewrites it
-([Strata](strata/README.md#what-is-installed)).
+The containers on `0000:83:00.0` take the card through device entries that
+`ds41/ds41-host.sh take <ct>` writes from the by-path links each time it runs, restarting
+the container if they changed ([ds41](ds41/README.md#gpu-2-ds41-hostsh)).
 
 ## Benchmarks
 
@@ -184,8 +185,9 @@ both, in alternating order, and samples each card's clocks, power and temperatur
 ## Backend and power
 
 Vulkan/RADV is the supported backend for llama.cpp. ROCm 10 also runs in an LXC, on the
-host's in-tree `amdgpu`: CT 123's Strata engine uses ROCm 10.0
-([strata](strata/README.md)), and CT 125-127 use ROCm 10.1 ([ds41](ds41/README.md)).
+host's in-tree `amdgpu`: CT 125's Strata engine uses ROCm 10.2, and CT 126 and CT 127 use
+ROCm 10.1 ([ds41](ds41/README.md)). Flash-Next's Strata engine ran ROCm 10.0 in CT 123
+([strata](strata/README.md)).
 The llama.cpp comparison below ran ROCm 10.0 in a passthrough VM with AMD's
 `amdgpu-dkms`, measured 2026-10-01 on `b11018` ([rocm-ab](rocm-ab/README.md)):
 

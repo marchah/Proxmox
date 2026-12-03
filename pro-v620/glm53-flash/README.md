@@ -41,8 +41,10 @@ The first shard holds metadata only. In the UD-Q4_K_XL tensors:
 
 ## Test setup
 
-The test record runs GLM in CT 123, on GPU 2 or on both cards, in place of Flash-Next.
-Run from this directory on the Proxmox host as root:
+The test records ran GLM in CT 123, on GPU 2 or on both cards, in place of Flash-Next.
+This setup is retired: CT 123 was removed on 2026-12-03, so `ct123-test-host.sh` and the
+`VMID=123` steps below have no container to act on. They record how the tests ran, from
+this directory on the Proxmox host as root:
 
 ```bash
 VMID=123 ./install.sh --download     # env, launcher, reload helper, unit; verify the model

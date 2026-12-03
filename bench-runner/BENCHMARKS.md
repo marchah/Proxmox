@@ -83,7 +83,7 @@ Telemetry includes the best available local data:
 - Disk and network counters from `/proc`.
 - Temperatures from Linux thermal zones and hwmon, with each hwmon chip's device. The
   report names GPU sensors by PCI address, since every V620 reports the same `amdgpu`
-  labels and CT 123 and CT 200 both see both cards.
+  labels and CT 200 sees both cards.
 - Optional `sensors -j` output when `lm-sensors` is installed.
 - Optional `nvidia-smi` output for NVIDIA GPUs.
 - Optional `rocm-smi --json` output for AMD GPUs.
@@ -313,34 +313,32 @@ through the container that serves it:
 | `GPU` | Container | Model | Regression slots | Workload slots | Agent depth | Results |
 | --- | --- | --- | --- | --- | --- | --- |
 | `1` (default) | CT 120 | Qwen3.6-35B-A3B | 4 × 64k | 2 × 128k | Each preset's | `pro-v620/results/llamacpp/` |
-| `2` | CT 123 | Qwen3.8-Flash-Next | 1 × 64k | 1 × 64k | 56k | `pro-v620/results/llamacpp-gpu2/` |
-| `2`, `MODEL=glm53f` | CT 123 | GLM-5.3-Flash, not deployed | 1 × 64k | 1 × 64k | 56k | `pro-v620/results/llamacpp-gpu2-glm53f/` |
+| `2`, retired | CT 123 | Qwen3.8-Flash-Next | 1 × 64k | 1 × 64k | 56k | `pro-v620/results/llamacpp-gpu2/` |
+| `2`, `MODEL=glm53f`, retired | CT 123 | GLM-5.3-Flash, not deployed | 1 × 64k | 1 × 64k | 56k | `pro-v620/results/llamacpp-gpu2-glm53f/` |
 
-One 64k slot holds neither agent preset's full depth, so GPU 2's sessions stop at 56k.
+The `GPU=2` rows target CT 123 and are retired with it: CT 123 was removed on 2026-12-03.
+One 64k slot held neither agent preset's full depth, so GPU 2's sessions stopped at 56k.
 `MODEL` runs a model that is not deployed in the GPU's container, for a usage test; the
 `models` map in `ansible/benchmark.yml` holds its unit, helper and slot layout, and its
 directory's README says how to set the container up and restore it.
 
 Before changing anything, the batch checks that the container is serving its model and
-has its reload helper. It stops if the two-card cutover is active, or if CT 123 lacks the
-helper: `llamacpp-qwen38fn-reload` installs from `pro-v620/qwen38-flash-next/` with
-`VMID=123 ENV_FILE=qwen38fn-gpu2.env ./install.sh`, and `llamacpp-glm53f-reload` from
-`pro-v620/glm53-flash/`.
+has its reload helper, and stops otherwise.
 
 | Command | Runs |
 | --- | --- |
 | `make bench` | GPU 1: regression items, agent sessions, document ingestion |
-| `make bench GPU=2` | The same on GPU 2 |
-| `make bench GPU=2 MODEL=glm53f` | The same on GPU 2 with GLM-5.3-Flash in Flash-Next's place |
+| `make bench GPU=2` | Retired with CT 123: the same on GPU 2 |
+| `make bench GPU=2 MODEL=glm53f` | Retired with CT 123: the same on GPU 2 with GLM-5.3-Flash in Flash-Next's place |
 | `make bench SUITE=short` | Regression items only |
 | `make bench SUITE=workloads` | Agent sessions and document ingestion only |
 | `make bench INGEST=false` | Regression items and agent sessions |
 | `make bench AGENT=false` | Regression items and document ingestion |
 
-GPU 2 is slow. On 2026-10-10 its model (b11505, `-ncmoe 37`, `dio`, MTP head at n-max 3,
-q8_0 KV, one 64k slot, eight DIMMs) prefilled cold prompts of 8k to 48k tokens at
-283–306 tok/s and decoded the notes at 17.5–19.9 tok/s, and the full batch ran for
-2 h 40 min ([record](../pro-v620/qwen38-flash-next/runs/2026-10-10-prefill-slowdown.md)).
+With Flash-Next, GPU 2 was slow. On 2026-10-10 its model (b11505, `-ncmoe 37`, `dio`, MTP
+head at n-max 3, q8_0 KV, one 64k slot, eight DIMMs) prefilled cold prompts of 8k to 48k
+tokens at 283–306 tok/s and decoded the notes at 17.5–19.9 tok/s, and the full batch ran
+for 2 h 40 min ([record](../pro-v620/qwen38-flash-next/runs/2026-10-10-prefill-slowdown.md)).
 
 On GPU 1, Hermes keeps using CT 120 during a run. Its requests slow the workloads and can
 take a session's slot (counted in `cache_misses`). Keep long runs clear of Hermes' scheduled
@@ -462,7 +460,7 @@ It writes `context-sweep.md` correlating context length with peak VRAM and GPU
 utilization (from host telemetry), TTFT/latency/throughput (from the client) and
 the hottest DIMM with its estimated capped time (from the BMC, which
 `run-with-host-telemetry.sh` samples too).
-For CT 123, pass its container, model and helper, or use `make context-sweep GPU=2`:
+For another container, pass its container, model and helper. CT 123's, retired with it, were:
 
 ```bash
 GPU_VMID=123 MODEL_KEY=qwen3.8-flash-next RESTORE_CONTEXT=65536 RESTORE_PARALLEL=1 \
