@@ -312,21 +312,27 @@ lists the regex for each phase. To restage with the card already assigned to the
 
 ## Running a phase
 
+`run-phase.sh`, `run-spec.sh`, `run-coder.sh` and `card.sh` require `CT` and `CT_SERVICE`:
+the container that serves GPU 2 on the host (setup A) and its model unit. The phases ran
+with CT 123, which was removed on 2026-12-03. `card.sh` looks for the card's nodes in the
+container's `lxc.mount.entry` lines, as CT 123 mounted it; CT 125-127 take the card through
+device entries instead, so a new run needs that check ported first.
+
 ```sh
 # host, from /root/rocm-ab/src (pro-v620 layout)
-systemd-run --unit=rocm-ab-p1 --collect bash rocm-ab/run-phase.sh p1 A B
+systemd-run --unit=rocm-ab-p1 --collect -E CT=<ct> -E CT_SERVICE=<unit> bash rocm-ab/run-phase.sh p1 A B
 journalctl -fu rocm-ab-p1
 ```
 
-`run-phase.sh` disables CT 123's model service for the phase, binds the model volume into
-CT 123 read-only, and when the phase finishes or fails it runs `card.sh restore`: the card
-returns to `amdgpu` at `AB_OFFSET_MV` (default 0), and CT 123's service is re-enabled. CT
-120's card is never touched.
+`run-phase.sh` disables `CT_SERVICE` for the phase, binds the model volume into `CT`
+read-only, and when the phase finishes or fails it runs `card.sh restore`: the card returns
+to `amdgpu` at `AB_OFFSET_MV` (default 0), and `CT_SERVICE` is re-enabled. CT 120's card is
+never touched.
 
 ⚠️ **Cancelling with `systemctl stop` skips the restore.** Stopping the unit kills the whole
 process group, so the restore started by the exit trap dies too, leaving the card on `vfio-pci`
-and CT 123 stopped. Run `bash rocm-ab/card.sh restore` after stopping any run. `SMOKE=1` runs one
-round with tiny shapes to check the pipeline.
+and `CT` stopped. Run `CT=<ct> CT_SERVICE=<unit> bash rocm-ab/card.sh restore` after stopping
+any run. `SMOKE=1` runs one round with tiny shapes to check the pipeline.
 
 Per round and model: `llama-bench -p 512 -n 128 -d 0,8192,32768 -r 3` and
 `llama-batched-bench -npp 512 -ntg 128 -npl 1,2,4`, both with `-fa on -ctk q8_0 -ctv q8_0
@@ -341,7 +347,7 @@ Per round and model: `llama-bench -p 512 -n 128 -d 0,8192,32768 -r 3` and
   card. On the host its patterns name only the bench tools: `llama-server` would also match
   CT 120's production server, whose processes the host can see.
 - `card.sh` refuses to unbind while host processes hold the card, waits for QEMU to release
-  it before rebinding, and stops if the DRM node names CT 123 mounts have changed.
+  it before rebinding, and stops if the DRM node names `CT` mounts have changed.
 - Moving the card clears its OverDrive state. Each move re-applies `AB_OFFSET_MV` on that
   side and checks it.
 

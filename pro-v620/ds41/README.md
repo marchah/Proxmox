@@ -1,15 +1,15 @@
 # DeepSeek-V4.1-Flash containers (CT 125, CT 126, CT 127)
 
 Three unprivileged LXCs run DeepSeek-V4.1-Flash-1017 engines on GPU 2 (`0000:83:00.0`). One
-of them holds the card at a time, and Flash-Next on CT 123 is stopped meanwhile. Since
-2026-10-31 CT 125 serves the model. Its engine is upstream
+of them holds the card at a time. Since 2026-10-31 CT 125 serves the model; CT 126 and
+CT 127 take the card only for A/B runs and are stopped otherwise. Its engine is upstream
 [Strata](https://github.com/Niko1221/Strata)'s `strata-dsv41` with the gfx1030 patches of the
 private fork [marchah/strata-v620](https://github.com/marchah/strata-v620). Upstream removed the
 DeepSeek engine in 0.2.14 (2026-11-11), so the fork stays on `9b7a1d84f`, the last upstream commit
 that has it, and upstream releases no longer apply to CT 125. That repository
 holds the builds, the serving settings, the measurements and the host scripts for runs:
 `docs/V620-BASELINE.md` and `tools/v620/`. This directory creates the containers and moves
-GPU 2 between them and CT 123.
+GPU 2 between them.
 
 CT 125 and CT 126 were created on 2026-10-27 to compare upstream Strata's engine with
 llama.cpp on the same file (strata-ds41 #211). The strata-ds41 fork and its development
@@ -56,10 +56,10 @@ container. The provisioner refuses to run without it; `/etc/fstab` holds:
 tmpfs /mnt/ds41-telemetry tmpfs size=64m,mode=0755,nosuid,nodev,noexec,x-systemd.before=pve-guests.service 0 0
 ```
 
-`dpkg -l 'amdrocm-core-dev*'` in a container shows its ROCm series. CT 125 and CT 126 have 10.1.0-3
-beside 10.0.0-4, both held, and both run 10.1: their profiles and `/opt/rocm/*` alternatives name
-`/opt/rocm/core-10.1`, CT 125 since 2026-11-02 (with its service unit and engine build) and CT 126 since
-2026-11-03 (with a llama.cpp build for 10.1). `rocm-smi` and the profiler tools come only with 10.0 and stay on
+`dpkg -l 'amdrocm-core-dev*'` in a container shows its ROCm series. CT 125 serves on ROCm 10.2,
+from `/opt/rocm/core-10.2`. CT 126 has 10.1.0-3 beside 10.0.0-4, both held, and runs 10.1: its
+profile and `/opt/rocm/*` alternatives name `/opt/rocm/core-10.1` since 2026-11-03 (with a
+llama.cpp build for 10.1). `rocm-smi` and the profiler tools come only with 10.0 and stay on
 it. strata-v620's baseline, "ROCm 10.1", has the measurements; its builds carry their series as `DT_RPATH`,
 because the two series share sonames, and a 10.0 build without one needs
 `LD_LIBRARY_PATH=/opt/rocm/core-10.0/lib` to run on 10.0. CT 127, created after 10.1 came out, has
@@ -75,11 +75,12 @@ come in as `git bundle`s (`build-tree.sh`). CT 125's server config lives in CT 1
 
 ```bash
 ./ds41-host.sh take <125|126|127>   # GPU 2 to that container
-./ds41-host.sh restore              # all off the card; CT 123 started on GPU 2
 ./ds41-host.sh status
 ```
 
-`take` stops CT 123 and turns its autostart off, and releases the other DeepSeek containers:
+CT 125 is GPU 2's default holder, so `take 125` ends an A/B run on CT 126 or CT 127.
+
+`take` releases the other DeepSeek containers:
 stopped, autostart off, 64 GiB, no GPU entries. It maps GPU 2 to `<ct>:@container` in the
 thermal watchdog, then passes `/dev/kfd` and GPU 2's render and card nodes into the
 container at their real names, denies GPU 1's DRM nodes in its device cgroup, sets its memory
@@ -89,12 +90,9 @@ card keeps running. The released container can be started by hand for CPU work.
 Without the deny rules, KFD reports GPU 1 as well, and ROCm 10 fails with `Failed to set mem
 policy for GPU` ([Strata README](../strata/README.md)).
 
-Both directions keep the lab's invariants, across a host reboot too: no two containers own a
-card, only the card's owner starts at boot, and the watchdog maps each card to the workload
-on it. CT 123's onboot and the watchdog map from before the first `take` live in
-`/root/ds41/`, and `restore` puts them back. `take` refuses while CT 120 holds GPU 2 or a
-DeepSeek container holds GPU 1. `use-engine.sh`, `ct123-test-host.sh` and `ct120-cutover.sh`
-refuse to change the cards while CT 125, CT 126 or CT 127 holds one.
+`take` keeps the lab's invariants, across a host reboot too: no two containers own a card,
+only the card's owner starts at boot, and the watchdog maps each card to the workload on it.
+It refuses while CT 120 holds GPU 2 or a DeepSeek container holds GPU 1.
 
 `ds41-host-test.sh` runs `ds41-host.sh` against a mocked host.
 

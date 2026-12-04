@@ -3,7 +3,7 @@
 Reference harness for comparing the two V620s on the prior B550 host. Host
 orchestration scripts use that platform's PCI addresses, fan channel, container
 services and device ordering. Port those assumptions before using them on the
-ROMED8-2T. Current Flash-Next experiments and the matching thermal guard are in
+ROMED8-2T. The ROMED8-2T's thermal guard and sweep tools are in
 [../qwen38-flash-next/](../qwen38-flash-next/README.md).
 
 The Python probes can be used independently against compatible endpoints.
@@ -47,8 +47,8 @@ inside GPU containers to compare physical devices.
 
 ## Operating constraints
 
-- `ct123-dual-gpu.sh` manages the retired llama-swap service and B550 device paths.
-  Its `add`/`revert` flow is not a cutover procedure for the current CT 123 service.
+- `ct123-dual-gpu.sh` targets CT 123, removed on 2026-12-03, with the B550's device paths
+  and the retired llama-swap service. It is kept for reference.
 - The production watchdog stops managed services, not manually launched benchmark
   processes. Run a guard configured for the benchmark's actual host/cards.
 - Smoke-test one cell before launching a matrix (`SMOKE=1` for `spec-sweep.sh`).
@@ -82,8 +82,8 @@ with VRAM/GTT deltas between context sizes. Qwen3.8-27B measured about
 Use a known image to verify that the model receives visual input:
 
 ```bash
-pct push 123 vision-test.py /root/vision-test.py --perms 755
-pct exec 123 -- python3 /root/vision-test.py http://127.0.0.1:1234 qwen3.8-flash-next
+pct push <ct> vision-test.py /root/vision-test.py --perms 755
+pct exec <ct> -- python3 /root/vision-test.py http://127.0.0.1:1234 <model>
 ```
 
 The blue-circle image has a verifiable answer. For timing, disable prompt caching

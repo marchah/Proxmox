@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
-# Move GPU 2 between the host (amdgpu, used by CT 123) and the test VM (vfio-pci). HOST, root.
+# Move GPU 2 between the host (amdgpu, used by container CT) and the test VM (vfio-pci).
+# HOST, root. CT and CT_SERVICE are required: the phases ran with CT 123, removed 2026-12-03.
 #
-#   card.sh to-vm     stop CT 123, rebind the card to vfio-pci, boot the VM, undervolt it there
-#   card.sh to-host   shut the VM down, rebind the card to amdgpu, re-apply the host undervolt,
-#                     start CT 123 (its model service stays disabled while a phase runs)
-#   card.sh restore   to-host, then re-enable and start CT 123's model service
-#   card.sh status
+#   CT=<ct> CT_SERVICE=<unit> card.sh to-vm     stop CT, rebind the card to vfio-pci, boot the
+#                                               VM, undervolt it there
+#   CT=<ct> CT_SERVICE=<unit> card.sh to-host   shut the VM down, rebind the card to amdgpu,
+#                                               re-apply the host undervolt, start CT (its
+#                                               model service stays disabled while a phase runs)
+#   CT=<ct> CT_SERVICE=<unit> card.sh restore   to-host, then re-enable and start CT_SERVICE
+#   CT=<ct> CT_SERVICE=<unit> card.sh status
 #
 # Runtime rebinds only: nothing persists across a host reboot, which binds amdgpu as usual.
 # CT 120's card is never touched; every move ends by checking CT 120 still answers.
 set -Eeuo pipefail
 
 PCI="${PCI:-0000:83:00.0}"
-CT="${CT:-123}"; CT_SERVICE="${CT_SERVICE:-llamacpp-qwen38fn}"
+# The container that serves GPU 2 on the host, and its model unit. No defaults.
+CT="${CT:-}"; CT_SERVICE="${CT_SERVICE:-}"
+[ -n "$CT" ] && [ -n "$CT_SERVICE" ] \
+  || { echo "usage: CT=<ct> CT_SERVICE=<unit> $0 to-vm|to-host|restore|status" >&2; exit 2; }
 VMID="${VMID:-301}"
 CT120_HEALTH="${CT120_HEALTH:-http://llamacpp.lan:1234/health}"
 # GFX offset for the test card, on both sides. 0 = stock: at −100 mV this card returns
@@ -115,8 +121,8 @@ to_host(){
   wait_for 60 on_driver amdgpu || die "card did not bind to amdgpu (driver: $(driver))"
   wait_for 60 test -e "/dev/dri/by-path/pci-${PCI}-render" || die "no DRM render node for ${PCI}"
   wait_for 30 test -e "${DEV}/pp_od_clk_voltage" || die "no OverDrive node for ${PCI}"
-  # CT 123 mounts the card at fixed node names. A renumber would leave it on the wrong node,
-  # and RADV would fail DRM auth.
+  # CT mounts the card at fixed node names through lxc.mount.entry lines, as CT 123 did. A
+  # renumber would leave it on the wrong node, and RADV would fail DRM auth.
   r=$(basename "$(readlink -f "/dev/dri/by-path/pci-${PCI}-render")")
   c=$(basename "$(readlink -f "/dev/dri/by-path/pci-${PCI}-card")")
   if ! grep -q " dev/dri/${r} " "/etc/pve/lxc/${CT}.conf" || ! grep -q " dev/dri/${c} " "/etc/pve/lxc/${CT}.conf"; then

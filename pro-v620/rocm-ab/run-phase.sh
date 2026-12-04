@@ -1,20 +1,24 @@
 #!/usr/bin/env bash
 # One gated phase of the Vulkan/ROCm A/B on GPU 2 (0000:83:00.0). Proxmox HOST, root.
 #
-#   run-phase.sh <phase> <X> <Y>          e.g.  run-phase.sh p1 A B
+#   CT=<ct> CT_SERVICE=<unit> run-phase.sh <phase> <X> <Y>    e.g.  ... run-phase.sh p1 A B
 #
-#   A  Vulkan in CT 123 — the host's in-tree amdgpu and the production Mesa
+# CT and CT_SERVICE are required: setup A's container on GPU 2 and its model unit. The
+# phases ran with CT 123, which was removed on 2026-12-03.
+#
+#   A  Vulkan in CT — the host's in-tree amdgpu and the production Mesa
 #   B  Vulkan in VM 301 — AMD's amdgpu-dkms, same Mesa
 #   C  ROCm 10.0 in VM 301 — same amdgpu-dkms
 #
 # Three rounds, X Y | Y X | X Y: a linear drift cancels, and the card changes sides only
 # three times. Round 1 also runs the perplexity gate. Results land in
 # ${RESULTS_ROOT}/<phase>/r<round>-<setup>/. When the phase finishes or fails, production is
-# restored: the card returns to the host and CT 123's model service is re-enabled.
+# restored: the card returns to the host and CT_SERVICE is re-enabled.
 # `systemctl stop` on the unit kills that restore along with the run; follow it with card.sh restore.
 #
 # Run it as a unit so it survives the SSH session:
-#   systemd-run --unit=rocm-ab-p1 --collect bash /root/rocm-ab/src/rocm-ab/run-phase.sh p1 A B
+#   systemd-run --unit=rocm-ab-p1 --collect -E CT=<ct> -E CT_SERVICE=<unit> \
+#     bash /root/rocm-ab/src/rocm-ab/run-phase.sh p1 A B
 set -Eeuo pipefail
 
 phase=$1 X=$2 Y=$3
@@ -23,7 +27,11 @@ SRC="$(dirname "$HERE")"
 ROOT="${ROOT:-/root/rocm-ab}"
 RESULTS_ROOT="${RESULTS_ROOT:-${ROOT}/results}"
 MNT="${MNT:-/mnt/rocm-ab-models}"
-CT="${CT:-123}"; CT_SERVICE="${CT_SERVICE:-llamacpp-qwen38fn}"; VMID="${VMID:-301}"
+# No defaults for the container and its unit; card.sh reads them too.
+CT="${CT:-}"; CT_SERVICE="${CT_SERVICE:-}"; VMID="${VMID:-301}"
+[ -n "$CT" ] && [ -n "$CT_SERVICE" ] \
+  || { echo "usage: CT=<ct> CT_SERVICE=<unit> $0 <phase> <X> <Y>" >&2; exit 2; }
+export CT CT_SERVICE
 PCI="${PCI:-0000:83:00.0}"
 TAG=b11018
 MOE=Qwen3.6-35B-A3B-UD-Q5_K_XL.gguf
@@ -103,7 +111,7 @@ run_setup(){ local s=$1 r=$2 ppl=0 dir="r${2}-${1}" env
   [ -s "${ROOT}/guard-host.log" ] && grep -q "THERMAL GUARD" "${ROOT}/guard-host.log" && die "host guard tripped"
   return 0; }
 
-# Once per phase: CT 123's model service off, the model volume bound read-only into CT 123,
+# Once per phase: CT's model service off, the model volume bound read-only into CT,
 # and the current harness and Vulkan build inside it.
 prepare(){
   mountpoint -q "$MNT" || mount "/dev/pve/rocm-ab-models" "$MNT"
@@ -123,7 +131,7 @@ prepare(){
     pct push "$CT" "${ROOT}/dl/llama-${TAG}-bin-ubuntu-vulkan-x64.tar.gz" /root/rocm-ab/vulkan.tgz
     pct exec "$CT" -- sh -c "mkdir -p /root/rocm-ab/llama-${TAG}-vulkan && tar xzf /root/rocm-ab/vulkan.tgz --strip-components=1 -C /root/rocm-ab/llama-${TAG}-vulkan && rm /root/rocm-ab/vulkan.tgz"
   fi
-  # Without the card, CT 123 must not stay up: card.sh to-host starts it with the card mounted.
+  # Without the card, CT must not stay up: card.sh to-host starts it with the card mounted.
   if [ "$(basename "$(readlink -f "/sys/bus/pci/devices/${PCI}/driver")")" != amdgpu ]; then pct stop "$CT"; fi
   say "prepared: CT ${CT} service disabled, /ab-models bound read-only, harness pushed"; }
 

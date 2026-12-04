@@ -8,8 +8,10 @@ On two cards it splits the layers, and the second card runs the model's MTP bloc
 through HIP (ROCm). RDNA2 (`gfx1030`) is accepted as experimental; the project has not validated
 it on a card.
 
-This directory installs Maya into CT 123 beside llama.cpp and Strata, for the GLM-5.3-Flash test
+This directory installed Maya into CT 123 beside llama.cpp and Strata, for the GLM-5.3-Flash test
 records ([glm53-flash](../glm53-flash/README.md#test-records)). GLM-5.3-Flash is not deployed.
+CT 123 was removed on 2026-12-03, so the install and run steps below, which act on CT 123, are
+retired; they record how the tests ran.
 
 ## What is installed
 
@@ -32,8 +34,7 @@ VMID=123 ./install.sh                     # again once Maya-L is verified: write
 
 The engine reads the GGUF shards from its pack's parent folder, so the pack lives beside them.
 `/models/maya/ud-q4_k_xl/` links llama.cpp's shards, which keeps the pack out of llama.cpp's
-folder. Rebuildable bulk on CT 123's root disk: `/opt/maya`; check its size with
-`pct exec 123 -- du -sh /opt/maya`.
+folder.
 
 `install.sh` patches a copy of `llm_logits_dump.cpp` to read `DUMP_THREADS` (default 32). The
 original decodes one token per call on llama.cpp's default 4 threads, which would take hours on

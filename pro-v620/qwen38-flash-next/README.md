@@ -1,15 +1,20 @@
 # Qwen3.8-Flash-Next on Radeon Pro V620
 
-Qwen3.8-Flash-Next (`qwen4exp`, 180B total / 6B active) uses four `UD-Q4_K_XL`
-GGUF shards totaling 111.33 GB. Its PLE table and part of the routed experts stay
-in system RAM ([host memory bandwidth](../host-memory/README.md)). The deployment recorded 2026-09-18 is **CT 123 `gpu2`, one V620
-at `0000:83:00.0`**, leaving CT 120's Qwen3.6 service on the other card. CT 123 is
-stopped: since 2026-10-31 that card serves DeepSeek-V4.1-Flash from CT 125
-([ds41](../ds41/README.md)), and `ds41-host.sh restore` gives it back.
+> **Retired 2026-12-03.** CT 123 was removed. The Flash-Next weights and Strata's
+> Flash-Next data were deleted from the model store, and CT 120's two-card alternative
+> (the `llamacpp-qwen38fn` service and its files) from CT 120. This README is kept for
+> reference: the configurations, measurements and test records below are as recorded.
 
-## Shipped configurations
+Qwen3.8-Flash-Next (`qwen4exp`, 180B total / 6B active) used four `UD-Q4_K_XL`
+GGUF shards totaling 111.33 GB. Its PLE table and part of the routed experts stayed
+in system RAM ([host memory bandwidth](../host-memory/README.md)). From 2026-09-18 to
+2026-10-31 it was served from **CT 123 `gpu2`, one V620 at `0000:83:00.0`**, leaving CT
+120's Qwen3.6 service on the other card. Since 2026-10-31 that card serves
+DeepSeek-V4.1-Flash from CT 125 ([ds41](../ds41/README.md)).
 
-| Setting | CT 123: deployed | CT 120: two-card alternative |
+## Configurations
+
+| Setting | CT 123: deployed | CT 120: two-card alternative, not deployed |
 | --- | --- | --- |
 | Env file | `qwen38fn-gpu2.env` | `qwen38fn.env` |
 | Binary tree | `llama-b12052` (release tarball) | `llama-b11505` (release tarball) |
@@ -26,10 +31,9 @@ stopped: since 2026-10-31 that card serves DeepSeek-V4.1-Flash from CT 125
 
 Vulkan requires **b11013 or later** for the hyper-connection operations. A
 registered `qwen4exp` architecture alone does not establish backend support.
-[Strata](../strata/README.md), an engine for this model on HIP, installs into CT 123 beside
-llama.cpp and serves the same files; `../strata/use-engine.sh` switches between them. Since
-2026-10-16, CT 123 serves Strata, the owner's choice; `use-engine.sh llamacpp` restores the
-configuration above.
+[Strata](../strata/README.md), an engine for this model on HIP, was installed into CT 123
+beside llama.cpp and served the same files; `../strata/use-engine.sh` switched between them.
+From 2026-10-16 CT 123 served Strata, the owner's choice.
 
 On GPU 2, against that configuration, Strata v0.1.44.1 decoded 49.2 t/s against 18.2, and
 read a 23k-token prompt at 1,008 t/s against 340. Both were measured in chat mode with
@@ -46,6 +50,9 @@ hardware.
 
 ## Deployment
 
+Retired with CT 123 on 2026-12-03: the steps below record how the model was deployed, and
+no container or model files remain for them.
+
 Run from this directory on the Proxmox host as root. `install.sh` needs an
 existing, running container with the `llamacpp` user, the selected binary and
 sufficient RAM/disk. It installs the env, launcher, reload helper and unit; it does
@@ -53,7 +60,7 @@ not allocate GPUs, resize the container or start serving. Add `--download` to
 start/resume the model and projector download. Re-running it rewrites those files
 from this directory; the running server picks them up at its next restart.
 
-For the existing CT 123 deployment:
+For CT 123:
 
 ```bash
 VMID=123 ENV_FILE=qwen38fn-gpu2.env ./install.sh --download
@@ -63,11 +70,11 @@ pct exec 123 -- systemctl restart llamacpp-qwen38fn
 pct exec 123 -- systemctl status llamacpp-qwen38fn
 curl http://gpu2:1234/v1/models
 # Restart at another context/slot layout and wait until it serves; the benchmark
-# batch uses this (`make bench GPU=2`):
+# batch used this (`make bench GPU=2`, which now stops with an error):
 pct exec 123 -- /usr/local/bin/llamacpp-qwen38fn-reload 65536 1
 ```
 
-For the two-card CT 120 alternative, CT 120 serves the GGUFs CT 123 already verified,
+For the two-card CT 120 alternative, CT 120 served the GGUFs CT 123 already verified,
 since both containers bind the same [model store](../../README.md#host-storage). Add
 `--download` only if the store lacks them, and never while CT 123's download runs:
 
@@ -171,6 +178,11 @@ Plans and results of each test campaign, per [TEST-RECORDS.md](../TEST-RECORDS.m
 
 ## Benchmark tools
 
+These tools are not tied to Flash-Next. `placement-sweep.sh` requires `VMID` and `UNIT`, the
+container and its model unit; its `N_BLOCKS` and `NCMOE_LIST` default to Flash-Next's 48
+blocks, so set them for another model. `thermal-guard.sh` stops `UNIT` on a trip only when it
+is set.
+
 Stage this directory on the host with [`../push-harness.sh`](../push-harness.sh) and
 run it from `/root/harness/<sha12>/pro-v620/qwen38-flash-next/`; the sweep refuses an
 unstaged copy unless `UNPINNED=true`. `placement-sweep.sh` writes per-config JSON,
@@ -188,7 +200,7 @@ starts no further cell, leaves the server stopped, and refuses to start until th
 is removed after cooling is checked.
 
 ```bash
-VMID=123 ./thermal-guard.sh
+VMID=<ct> UNIT=<unit> ./thermal-guard.sh
 ```
 
 In the sweep shell, after preparing the intended container/GPU configuration, pass a
@@ -199,15 +211,15 @@ cell's own `DEPTHS`, `STREAMS`, which adds a `concurrency-probe.py` run with tha
 streams, and `DEVICE`, the card a one-GPU cell runs on. `VK_DEVICES` limits the cards the
 server sees (`GGML_VK_VISIBLE_DEVICES`), so a one-card cell in a two-card container gets
 `dio`'s pinned memory on its own card. `CONFIGS`, a list of `NCMOE[:CACHE]` entries, is the
-short form. `UNIT` points the sweep, `thermal-guard.sh` and `capture-env.sh` at another
+short form. `UNIT` points the sweep, `thermal-guard.sh` and `capture-env.sh` at the
 model's unit; [GLM-5.3-Flash](../glm53-flash/README.md#test-setup) uses
 `UNIT=llamacpp-glm53f N_BLOCKS=46`. `PROBE_CHAT=true` sends both probes' prompts through
 `/v1/chat/completions` instead of `/completion`, with the same text and sampling; results
 compare only with other sweeps in the same mode.
 
 ```bash
-VMID=123 CELLS=runs/2026-10-08-threads-concurrency.cells DEPTHS="0,8000" ./placement-sweep.sh
-VMID=123 CONFIGS="34 40 48" ./placement-sweep.sh
+VMID=<ct> UNIT=<unit> CELLS=runs/<record>.cells DEPTHS="0,8000" ./placement-sweep.sh
+VMID=<ct> UNIT=<unit> CONFIGS="34 40 48" ./placement-sweep.sh
 ```
 
 Settings for longer tasks:
@@ -374,8 +386,8 @@ CT 120 holding both cards with two slots, against the fastest no-head configurat
 
 `qwen38fn-download.sh` fetches the self-contained Q8_0 and Q4_K_M heads, re-exported
 upstream on 2026-10-05, and the 2026-09-01 `shared-Q4_K_M` head. That re-export changed
-only the self-contained heads; the UD-Q4_K_XL shards are unchanged. CT 123 runs the
-Q4_K_M head at n-max 3 with `dio` at `-ncmoe 37` since 2026-10-10.
+only the self-contained heads; the UD-Q4_K_XL shards are unchanged. CT 123's llama.cpp
+configuration ran the Q4_K_M head at n-max 3 with `dio` at `-ncmoe 37` from 2026-10-10.
 
 The [MTP patches](mtp-patches/README.md) and `mtp-standalone.sh` are the earlier
 b11018 attempt, which aborted in `graph_mtp` → `build_hc_mix` with

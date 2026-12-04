@@ -41,8 +41,10 @@ The first shard holds metadata only. In the UD-Q4_K_XL tensors:
 
 ## Test setup
 
-The test record runs GLM in CT 123, on GPU 2 or on both cards, in place of Flash-Next.
-Run from this directory on the Proxmox host as root:
+The test records ran GLM in CT 123, on GPU 2 or on both cards, in place of Flash-Next.
+This setup is retired: CT 123 was removed on 2026-12-03, so `ct123-test-host.sh` and the
+`VMID=123` steps below have no container to act on. They record how the tests ran, from
+this directory on the Proxmox host as root:
 
 ```bash
 VMID=123 ./install.sh --download     # env, launcher, reload helper, unit; verify the model
@@ -79,8 +81,9 @@ VMID=123 ./install-llamacpp-release.sh   # another pinned release beside b11505,
   card.
 - `glm53f-bench.env` is the best configuration from the configurations record, at one 64k
   slot: `-ncmoe 46`, `dio`, batch and micro-batch 4096, 32 threads, f16 KV and MTP at
-  n-max 2. With `llamacpp-glm53f` started, `make bench GPU=2 MODEL=glm53f` runs the usage
-  batch on it from the Mac; `ct123-test-host.sh restore` puts Flash-Next back. The sweep in [`../qwen38-flash-next/`](../qwen38-flash-next/README.md#benchmark-tools)
+  n-max 2. With `llamacpp-glm53f` started, `make bench GPU=2 MODEL=glm53f` ran the usage
+  batch on it from the Mac (it now stops with an error); `ct123-test-host.sh restore` put
+  Flash-Next back. The sweep in [`../qwen38-flash-next/`](../qwen38-flash-next/README.md#benchmark-tools)
   drives it with `UNIT=llamacpp-glm53f N_BLOCKS=46`.
 - `glm53f-long.env` holds the winners of the long-tasks record's stages 1–4 (#106):
   - b11583 and `GGML_OP_OFFLOAD_MIN_BATCH=512`;

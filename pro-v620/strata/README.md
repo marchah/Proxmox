@@ -1,14 +1,20 @@
 # Strata for Qwen3.8-Flash-Next on CT 123
 
+> **Retired 2026-12-03.** CT 123 was removed, and Strata's Flash-Next data in the model
+> store (`/models/strata/`: the MTP layer, the pack and the quality results) was deleted
+> with the Flash-Next weights. The `strata-qwen38fn` env file, launcher and unit,
+> `use-engine.sh` and the steps below that act on CT 123 are kept for reference, with the
+> test records they produced.
+
 [Strata](https://github.com/Niko1221/Strata) (MIT) is an inference engine built for one model
 family, Qwen3.8-Flash-Next. It keeps every routed expert in a page-locked RAM arena and fills
 the VRAM left after the dense weights with an expert cache. The cache adapts to the requests,
 and the CPU computes the cache misses while the GPU works. The model's own MTP layer drafts
 tokens. On AMD it runs through HIP (ROCm), not Vulkan.
 
-This directory installs Strata into CT 123 beside the deployed llama.cpp server
+This directory installed Strata into CT 123 beside its llama.cpp server
 ([qwen38-flash-next](../qwen38-flash-next/README.md)), on the same card (`0000:83:00.0`),
-port, model name and GGUF files. Only one of the two engines runs at a time. Measurements
+port, model name and GGUF files. Only one of the two engines ran at a time. Measurements
 are in the test records under [`qwen38-flash-next/runs/`](../qwen38-flash-next/README.md#test-records).
 
 ## What is installed
@@ -38,19 +44,9 @@ HIP in CT 123 needs two container settings, which `use-engine.sh strata` makes:
   KFD node reads `Operation not permitted` in CT 123 and HIP lists the one V620. llama.cpp
   serves unchanged under the same rule.
 
-The rule names DRM minors, which change when the nodes renumber. After a renumber, fix the
-mount entries as for CT 120 ([Recovering after a DRM renumber](../README.md#recovering-after-a-drm-renumber)),
-then run `./use-engine.sh strata`: it resolves the minors from the by-path links again and
-restarts CT 123 if they changed. A stale rule fails loudly, since llama.cpp's guard and
-Strata's launcher both refuse to start without their device.
-
-Rebuildable bulk on CT 123's root disk, which the weekly backup includes: `/opt/rocm` and
-`/opt/strata`. Check their size with `pct exec 123 -- du -sh /opt/rocm /opt/strata`; the
-backup job's `exclude-path` can leave them out.
-
 ## Model files
 
-No other quantization is needed. The four UD-Q4_K_XL shards llama.cpp serves have the
+No other quantization was needed. The four UD-Q4_K_XL shards llama.cpp served had the
 SHA-256s of the revision Strata supports (`38bb39e`; head `766911a` is byte-identical).
 Strata loads their experts from the shards into its arena at start, with no repacked copy. Strata cannot use Unsloth's separate MTP GGUF heads. It
 builds its own draft layer from the 31 `mtp.*` tensors of the BF16 checkpoint
@@ -64,6 +60,8 @@ Other files Strata supports, for reference (its own measurements, on an R9700 32
 - UD-Q5_K_XL is closer to Q8_0 (94.6%), at 57–60/81–83 t/s. Its experts fit this box's RAM.
 
 ## Switching engines
+
+Retired with CT 123 on 2026-12-03; this records how the engines were switched.
 
 ```bash
 VMID=123 ./install.sh            # idempotent; llama.cpp keeps serving
@@ -191,7 +189,7 @@ runs. `strata-yardstick-test.sh` checks that against a mocked `pct`.
 
 ```bash
 shellcheck -S warning ./*.sh ./strata-serve-qwen38fn ./strata-qwen38fn-reload
-# In CT 123, with neither engine on the card (the tests allocate VRAM):
+# Retired with CT 123. In CT 123, with neither engine on the card (the tests allocate VRAM):
 pct exec 123 -- systemctl stop strata-qwen38fn
 pct exec 123 -- runuser -u llamacpp -- env LD_LIBRARY_PATH=/opt/rocm/core-10.0/lib \
   /opt/strata/strata-v0.1.44.1/build-hip/strata-device --list-devices   # one gfx1030

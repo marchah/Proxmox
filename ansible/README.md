@@ -2,11 +2,12 @@
 
 Drives the LLM-runtime benchmark batch on the Proxmox host from this machine.
 `gpu` picks the V620 to benchmark through the container that serves it: GPU 1 is
-CT 120 (Qwen3.6-35B-A3B, the default), GPU 2 is CT 123 (Qwen3.8-Flash-Next). Both run
-llama.cpp; the `gpus` map in `benchmark.yml` holds each one's model, context, slot
-counts, reload helper and results folder. `model` runs a model that is not deployed in
-that container instead, for a usage test: its entry in the `models` map overrides the
-GPU's (`glm53f`: GLM-5.3-Flash on GPU 2). It:
+CT 120 (Qwen3.6-35B-A3B on llama.cpp, the default). The `gpus` map in `benchmark.yml`
+holds each one's model, context, slot counts, reload helper and results folder. `gpu=2`
+stops with an error: its llama.cpp target, CT 123, was removed on 2026-12-03, and CT 125
+serves another engine and model on that card. `model` runs a model that is not deployed in
+that container instead, for a usage test: its entry in the `models` map overrides the GPU's.
+The map is empty; `glm53f`, GLM-5.3-Flash in CT 123, stops with an error too. It:
 
 1. pushes the local `bench-runner/` suite to the host (latest, incl. uncommitted),
 2. provisions CT 200 if it is missing (idempotent), or starts it if it is stopped and
@@ -17,8 +18,7 @@ GPU's (`glm53f`: GLM-5.3-Flash on GPU 2). It:
 5. runs the batch: the regression items (baseline, concurrency sweep, input-length
    sweep, soak), then the agent-session and document-ingestion workloads at CT 120's
    operational slot layout (`bench-runner/BENCHMARKS.md`),
-6. fetches the new result folders into `pro-v620/results/llamacpp/parallel-<n>/`
-   (GPU 2: `llamacpp-gpu2/`).
+6. fetches the new result folders into `pro-v620/results/llamacpp/parallel-<n>/`.
 
 The containers have no SSH of their own, so the playbook connects to the Proxmox
 host over SSH and acts on the LXCs via `pct`. This is the "light" version — it
@@ -47,8 +47,7 @@ make ping            # test SSH connectivity to the Proxmox host
 make check           # syntax-check the playbook
 make smoke           # plumbing test (push + reload and restore, no benchmarks)
 make bench           # full batch on GPU 1, --parallel 4 (benchmark default; CT 120 ships --parallel 2)
-make bench GPU=2     # the same on GPU 2 (CT 123, one 64k slot); runs for hours
-make bench GPU=2 MODEL=glm53f  # GLM-5.3-Flash on GPU 2; set CT 123 up first (pro-v620/glm53-flash/)
+make bench GPU=2     # stops: GPU 2 has no llama.cpp target since CT 123's removal on 2026-12-03
 make bench SUITE=short  # regression items only: no agent sessions or document ingestion
 make bench INGEST=false # skip document ingestion (AGENT=false skips the agent sessions)
 make bench PARALLEL=1 # single-slot run
@@ -61,17 +60,17 @@ optional):
 ```bash
 ansible-playbook ansible/benchmark.yml -e @ansible/secrets.yml
 
-# parallel=1 (single slot; results land in .../parallel-1/). Default is 4 on GPU 1; add -e gpu=2 for CT 123.
+# parallel=1 (single slot; results land in .../parallel-1/). Default is 4 on GPU 1.
 ansible-playbook ansible/benchmark.yml -e @ansible/secrets.yml -e parallel=1
 ```
 
-Useful extra vars: `gpu` (`1` or `2`), `model` (`glm53f` on GPU 2), `parallel` (benchmark concurrency, default 4 on
-GPU 1 and 1 on GPU 2), `restore_parallel` (what the server is reloaded to when the run
-finishes: 2 on CT 120 and 1 on CT 123, the operational `--parallel`; decoupled from
-`parallel` so a benchmark never leaves prod downgraded; the workloads item also runs at
-it), `agent_depth` (where agent sessions stop; 56000 on GPU 2), `suite` (`full`, `short` or `workloads`), `run_agent_sessions` and
-`run_doc_ingest` (drop one workload), `reload_model=false` (skip the model reload),
-`runtime_label=<name>` (force a separate results folder), or override the `benchmarks`
+Useful extra vars: `gpu` (`1`; `2` stops with an error), `model` (none defined),
+`parallel` (benchmark concurrency, default 4 on GPU 1), `restore_parallel` (what the server
+is reloaded to when the run finishes: 2 on CT 120, the operational `--parallel`; decoupled
+from `parallel` so a benchmark never leaves prod downgraded; the workloads item also runs at
+it), `agent_depth` (where agent sessions stop), `suite` (`full`, `short` or `workloads`),
+`run_agent_sessions` and `run_doc_ingest` (drop one workload), `reload_model=false` (skip
+the model reload), `runtime_label=<name>` (force a separate results folder), or override the `benchmarks`
 list. An item is a command string, or `{cmd, parallel}` to reload CT 120 at its own slot
 count first. The workloads' results land in the same `parallel-<n>/` folder as the rest
 of the batch; their summaries record the slot layout they ran on.
