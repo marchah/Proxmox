@@ -24,18 +24,18 @@ ROOT_STORAGE="${ROOT_STORAGE:-local-lvm}"
 # ROCm is about 8 GB; one engine's builds and logs fit in the rest.
 ROOT_SIZE_GB="${ROOT_SIZE_GB:-100}"
 # Cores 8-31 with their SMT siblings 40-63, shared by the DeepSeek containers (CT 125-127):
-# ds41-host.sh lets one of them hold GPU 2 and run. Strata's engine pins one thread per physical core. Other
+# ds41-host.sh lets one of them hold the cards and run. Strata's engine pins one thread per physical core. Other
 # guests, such as CT 121, keep cores 0-7: Proxmox's balancer moves `cores` guests off the CPUs of a
 # running container with its own cpuset.
 CPUSET="${CPUSET:-8-31,40-63}"
 CORES="${CORES:-48}"
-# The limit without GPU 2. ds41-host.sh take raises it to what the other guests leave.
+# The limit without a card. ds41-host.sh take raises it to what the other guests leave.
 MEMORY_MB="${MEMORY_MB:-65536}"
 SWAP_MB="${SWAP_MB:-0}"
 BRIDGE="${BRIDGE:-vmbr0}"
 # Fixed MAC so the router's DHCP reservation is deterministic: BC:24:11:C0:DE:<VMID's last two digits>.
 MAC="${MAC:-BC:24:11:C0:DE:${VMID: -2}}"
-# ds41-host.sh take turns autostart on for the container holding GPU 2.
+# ds41-host.sh take turns autostart on for the container holding the cards.
 START_ON_BOOT="${START_ON_BOOT:-0}"
 GUEST_FIREWALL="${GUEST_FIREWALL:-${DEFAULT_FIREWALL}}"
 
@@ -65,13 +65,13 @@ ROUTER_IP="${ROUTER_IP:-192.168.1.1}"
 
 usage() {
   cat <<'USAGE'
-Create a container that runs one DeepSeek-V4.1-Flash engine on GPU 2 (README.md). Run on
+Create a container that runs one DeepSeek-V4.1-Flash engine on the V620s (README.md). Run on
 the Proxmox host as root.
 
   ./create-lxc-ds41-engine.sh strata   # CT 125 ds41-strata: upstream Strata (strata-dsv41)
   ./create-lxc-ds41-engine.sh llama    # CT 126 ds41-llama: llama.cpp
   ./create-lxc-ds41-engine.sh maya     # CT 127 ds41-maya: Project Maya (maya-ds4); then install-maya.sh
-  ./ds41-host.sh take 125              # then GPU 2, its memory and autostart
+  ./ds41-host.sh take 125              # then both cards, its memory and autostart
 
 Creates an unprivileged Ubuntu LXC (the newest UBUNTU_RELEASE template) with the newest
 ROCm for ROCM_GFX, build tools, the user `agent` (passwordless sudo inside the container,
@@ -82,8 +82,9 @@ store is mounted read-only at /models, the
 owner telemetry read-only at /owner-telemetry, and /models-dev is writable. The containers
 share the CPUs in CPUSET.
 
-GPU 2 is not attached here: only one of CT 125, CT 126 and CT 127 holds it, and ds41-host.sh
-moves it with the thermal watchdog's map.
+No card is attached here: only one of CT 125, CT 126 and CT 127 holds the cards, both for
+CT 125 and GPU 2 alone for the others, and ds41-host.sh moves them with the thermal
+watchdog's map.
 
 Re-running is safe: an existing container is configured, not recreated, and keeps its
 ROCm.
@@ -355,7 +356,7 @@ print_summary() {
   Mounts:           /models and /owner-telemetry read-only, /models-dev writable
   CPUs:             ${CPUSET}, shared with the other engine containers
 
-  GPU 2 is not attached: ./ds41-host.sh take ${VMID} gives it the card, its memory and
+  No card is attached: ./ds41-host.sh take ${VMID} gives it its cards, its memory and
   autostart, and stops the others.
 SUMMARY
 }
