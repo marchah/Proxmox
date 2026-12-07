@@ -315,12 +315,11 @@ its provisioner builds it:
 | --- | --- | --- | --- | --- | --- | --- |
 | `1` (default) | CT 120 | Qwen3.6-35B-A3B | 4 × 64k | 2 × 128k | Each preset's | `pro-v620/results/llamacpp/` |
 
-Both GPUs stop with an error before touching anything. CT 120 was removed on 2026-12-07,
-and GPU 1 has no workload; once CT 120 is rebuilt or restored, removing GPU 1 from
-`retired_gpus` in `ansible/benchmark.yml` runs the batch on it again. GPU 2 has no llama.cpp
-target since CT 123, which served Qwen3.8-Flash-Next there, was removed on 2026-12-03.
-CT 125 serves another engine and model on that card, whose results would not compare with
-this batch's.
+Both GPUs stop with an error before touching anything. Neither has a llama.cpp target: CT 120
+was removed on 2026-12-07 and CT 123, which served Qwen3.8-Flash-Next on GPU 2, on
+2026-12-03. CT 125 serves another engine and model on both cards, whose results would not
+compare with this batch's. Once CT 120 is rebuilt or restored on GPU 1, removing GPU 1 from
+`retired_gpus` in `ansible/benchmark.yml` runs the batch on it again.
 `MODEL` runs a model that is not deployed in the GPU's container, for a usage test; the
 `models` map in `ansible/benchmark.yml` holds its unit, helper and slot layout. It has no
 entry: `MODEL=glm53f`, GLM-5.3-Flash in CT 123, stops with an error too.

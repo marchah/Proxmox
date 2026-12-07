@@ -1,26 +1,35 @@
 #!/usr/bin/env bash
-# Hand GPU 2 (0000:83:00.0) to one of the DeepSeek-V4.1-Flash containers (README.md): CT 125
+# Hand the V620s to one of the DeepSeek-V4.1-Flash containers (README.md): CT 125
 # ds41-strata (Strata's engine, the one that serves), CT 126 ds41-llama (llama.cpp) or CT 127
 # ds41-maya (Project Maya). Runs on the Proxmox HOST as root, after create-lxc-ds41-engine.sh.
 #
-#   ./ds41-host.sh take <125|126|127>   # GPU 2 to that container; the other ones stopped
+#   ./ds41-host.sh take <125|126|127>   # that container's cards to it; the other ones stopped
 #                                       # with autostart off. `take 125` ends an A/B run.
 #   ./ds41-host.sh status
+#
+# CT 125 takes both cards (TWO_CARD_CTS): its Strata config passes `--gpus 0,1` since
+# 2026-12-07. CT 126 and CT 127 take GPU 2 (0000:83:00.0) alone, as in their earlier A/B
+# runs, and GPU 1 (0000:03:00.0) is idle meanwhile.
 #
 # `take` keeps the lab's two invariants, across a host reboot too: no two containers own a
 # card, and the thermal watchdog maps each card to the workload on it.
 # The DeepSeek containers' GPU runs belong to no unit, so the map entry is `<ct>:@container`:
-# a trip stops the whole container. Only the container holding GPU 2 starts at boot. The
-# other ones can still be started by hand for CPU work, without the card and with
+# a trip stops the whole container. Only the container holding the cards starts at boot. The
+# other ones can still be started by hand for CPU work, without a card and with
 # SHARED_MEMORY_MIB.
 #
-# The containers are unprivileged and take GPU 2 through Proxmox device entries. Their device
-# cgroup still allows every device no rule denies, and KFD reports every GPU whose render
-# node the cgroup allows; with GPU 1 in that list ROCm 10 fails ("Failed to set mem policy
-# for GPU") and finds no device (../strata/README.md). So `take` also denies GPU 1's DRM nodes.
+# The containers are unprivileged and take their cards through Proxmox device entries. Their
+# device cgroup still allows every device no rule denies, and KFD reports every GPU whose
+# render node the cgroup allows; with GPU 1 in that list but not passed in, ROCm 10 fails
+# ("Failed to set mem policy for GPU") and finds no device (../strata/README.md). So a
+# one-card `take` also denies GPU 1's DRM nodes; a two-card one passes both cards in and
+# denies neither.
 set -Eeuo pipefail
 
 readonly DS_CTS="125 126 127"
+# The containers that take both cards; the others take GPU 2 alone. A container's engine
+# config names the GPUs it uses, so a change here goes with a change there.
+readonly TWO_CARD_CTS="125"
 readonly LXC_CONF_DIR="${LXC_CONF_DIR:-/etc/pve/lxc}"
 readonly CT120_CONF="${CT120_CONF:-${LXC_CONF_DIR}/120.conf}"
 readonly STATE_DIR="${STATE_DIR:-/root/ds41}"
@@ -30,9 +39,9 @@ readonly KFD_NODE="${KFD_NODE:-/dev/kfd}"
 readonly MEMINFO="${MEMINFO:-/proc/meminfo}"
 readonly GPU1_PCI='0000:03:00.0'
 readonly GPU2_PCI='0000:83:00.0'
-# Left to the host after the GPU 2 container's limit and every other running guest's.
+# Left to the host after the card holder's limit and every other running guest's.
 readonly HOST_RESERVE_MIB="${HOST_RESERVE_MIB:-16384}"
-# A DeepSeek container's limit without GPU 2, as create-lxc-ds41-engine.sh creates it.
+# A DeepSeek container's limit without a card, as create-lxc-ds41-engine.sh creates it.
 readonly SHARED_MEMORY_MIB="${SHARED_MEMORY_MIB:-65536}"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
@@ -44,8 +53,15 @@ ct_exists() { [ -n "$(ct_state "$1")" ]; }
 onboot_of() { pct config "$1" | awk -F': ' '$1 == "onboot" {v = $2} END {print v + 0}'; }
 memory_of() { pct config "$1" | awk -F': ' '$1 == "memory" {print $2}'; }
 current_map() { grep -m1 '^GPU_SERVICE_MAP=' "$WATCHDOG_ENV" 2>/dev/null | cut -d= -f2-; }
+map_entry() { current_map | tr ',' '\n' | grep "^$1=" | cut -d= -f2- || true; }  # <pci>
 conf_of() { echo "${LXC_CONF_DIR}/$1.conf"; }
 holds_gpu() { grep -qE '^dev[0-9]+: /dev/dri/' "$(conf_of "$1")"; }  # <ct>
+two_card() { [[ " ${TWO_CARD_CTS} " == *" $1 "* ]]; }  # <ct>
+gpu_name() { if [ "$1" = "$GPU1_PCI" ]; then echo "GPU 1"; else echo "GPU 2"; fi; }  # <pci>
+
+cards_of() {  # <ct>: the PCI addresses of the cards it takes, GPU 2 first
+  if two_card "$1"; then echo "$GPU2_PCI $GPU1_PCI"; else echo "$GPU2_PCI"; fi
+}
 
 set_watchdog_map() {  # <map>
   local want="$1"
@@ -61,10 +77,21 @@ set_watchdog_map() {  # <map>
   log "watchdog map -> ${want}"
 }
 
-# GPU 1's entry, if the map has one, stays as it is. GPU 1 has no workload, so the map
-# has no entry for it, and none is added.
-gpu1_entry() {
-  current_map | tr ',' '\n' | grep "^${GPU1_PCI}=" || true
+# GPU 1's entry for a workload outside the DeepSeek containers (a rebuilt CT 120), if the
+# map has one. An entry naming a DeepSeek container goes: `take` releases the other ones,
+# and a one-card container leaves GPU 1 idle, with no entry.
+gpu1_other_entry() {
+  current_map | tr ',' '\n' | grep "^${GPU1_PCI}=" | grep -vE "^${GPU1_PCI}=(${DS_CTS// /|}):" || true
+}
+
+watchdog_map_for() {  # <ct>: each card it takes to <ct>:@container
+  local ct="$1" gpu1
+  if two_card "$ct"; then
+    echo "${GPU1_PCI}=${ct}:@container,${GPU2_PCI}=${ct}:@container"
+  else
+    gpu1="$(gpu1_other_entry)"
+    echo "${gpu1:+${gpu1},}${GPU2_PCI}=${ct}:@container"
+  fi
 }
 
 node_of() {  # <pci> <card|render>: the card's real node name, e.g. renderD128
@@ -76,11 +103,29 @@ node_of() {  # <pci> <card|render>: the card's real node name, e.g. renderD128
 
 ct_gid() { pct exec "$1" -- getent group "$2" | cut -d: -f3; }  # <ct> <group>
 
-# A two-card setup gives a DeepSeek container GPU 1 as well; this script only moves GPU 2.
-holds_gpu1() {  # <ct>
-  local render card
-  render="$(node_of "$GPU1_PCI" render)"; card="$(node_of "$GPU1_PCI" card)"
-  grep -qE "^dev[0-9]+: /dev/dri/(${render}|${card})," "$(conf_of "$1")"
+# A config holds a card when it passes the card's render node through: as a device entry at
+# the real name (CT 125-127), or as a by-path mount entry (CT 120's provisioner).
+holds_card() {  # <conf> <pci>
+  local render
+  render="$(node_of "$2" render 2>/dev/null)" || return 1
+  grep -qE "^dev[0-9]+: /dev/dri/${render},|pci-$2-render" "$1" 2>/dev/null
+}
+
+cards_held() {  # <conf>: e.g. "GPU 2 + GPU 1"
+  local pci out=""
+  for pci in "$GPU2_PCI" "$GPU1_PCI"; do
+    if holds_card "$1" "$pci"; then out+="${out:+ + }$(gpu_name "$pci")"; fi
+  done
+  echo "${out:-none}"
+}
+
+holders_of() {  # <pci>: the containers whose config holds the card
+  local ct out=""
+  if holds_card "$CT120_CONF" "$1"; then out="CT 120"; fi
+  for ct in $DS_CTS; do
+    if holds_card "$(conf_of "$ct")" "$1"; then out+="${out:+, }CT ${ct}"; fi
+  done
+  echo "${out:-none}"
 }
 
 # The memory every running guest but <ct> leaves, less the host reserve.
@@ -99,25 +144,33 @@ dev_memory_mib() {  # <ct>
   echo $(( total - others - HOST_RESERVE_MIB ))
 }
 
-# /dev/kfd and GPU 2's nodes at their real names: HIP opens /dev/dri/renderD*, and a
-# different name inside the container breaks DRM authentication (../README.md).
-# Returns 1 when it changed the entries, which a container restart applies.
-attach_gpu2() {  # <ct>
-  local ct="$1" conf render card rgid vgid want have
+# /dev/kfd and the render and card nodes of each card <ct> takes, GPU 2's first, at their
+# real names: HIP opens /dev/dri/renderD*, and a different name inside the container breaks
+# DRM authentication (../README.md). Returns 1 when it changed the entries, which a
+# container restart applies.
+attach_gpus() {  # <ct>
+  local ct="$1" conf pci render card rgid vgid want have e n=1 desc=""
+  local -a entries=() args=()
   conf="$(conf_of "$ct")"
-  render="$(node_of "$GPU2_PCI" render)"; card="$(node_of "$GPU2_PCI" card)"
   rgid="$(ct_gid "$ct" render)"; vgid="$(ct_gid "$ct" video)"
   [[ $rgid =~ ^[0-9]+$ && $vgid =~ ^[0-9]+$ ]] || die "CT ${ct} has no render or video group"
-  want="$(printf 'dev0: %s,gid=%s,mode=0660\ndev1: /dev/dri/%s,gid=%s,mode=0660\ndev2: /dev/dri/%s,gid=%s,mode=0660' \
-    "$KFD_NODE" "$rgid" "$render" "$rgid" "$card" "$vgid")"
+  entries=("dev0: ${KFD_NODE},gid=${rgid},mode=0660")
+  for pci in $(cards_of "$ct"); do
+    render="$(node_of "$pci" render)"; card="$(node_of "$pci" card)"
+    entries+=("dev${n}: /dev/dri/${render},gid=${rgid},mode=0660"
+      "dev$((n + 1)): /dev/dri/${card},gid=${vgid},mode=0660")
+    desc+="${desc:+; }$(gpu_name "$pci") (${pci}) as ${render}, ${card}"
+    n=$((n + 2))
+  done
+  want="$(printf '%s\n' "${entries[@]}")"
   have="$(grep -E '^dev[0-9]+: ' "$conf" || true)"
   [ "$have" = "$want" ] && return 0
   [ -z "$(grep -vE "^dev[0-9]+: (${KFD_NODE}|/dev/dri/)" <<<"$have" || true)" ] \
     || die "CT ${ct} passes through other devices; review ${conf}"
   detach_gpus "$ct"
-  pct set "$ct" --dev0 "${KFD_NODE},gid=${rgid},mode=0660" \
-    --dev1 "/dev/dri/${render},gid=${rgid},mode=0660" --dev2 "/dev/dri/${card},gid=${vgid},mode=0660"
-  log "GPU 2 (${GPU2_PCI}) -> CT ${ct} as ${render}, ${card}, with /dev/kfd"
+  for e in "${entries[@]}"; do args+=("--${e%%: *}" "${e#*: }"); done
+  pct set "$ct" "${args[@]}"
+  log "CT ${ct}: ${desc}, with /dev/kfd"
   return 1
 }
 
@@ -131,23 +184,30 @@ strip_drm_denies() {  # <ct>
   rm -f "${STATE_DIR}/$1.conf.new"
 }
 
-# Deny GPU 1's render and card nodes, at their current minors. Returns 1 when it changed
+# GPU 1's render and card nodes in <ct>'s device cgroup: denied at their current minors when
+# <ct> takes GPU 2 alone, no deny rules when it takes both cards. Returns 1 when it changed
 # the rules, which a container restart applies.
-deny_gpu1() {  # <ct>
+set_gpu1_denies() {  # <ct>
   local ct="$1" conf kind node want="" have
   conf="$(conf_of "$ct")"
-  for kind in render card; do
-    node="$(readlink -f "${DRI_BY_PATH}/pci-${GPU1_PCI}-${kind}")"
-    [ "$(stat -L -c %F "$node" 2>/dev/null)" = "character special file" ] \
-      || die "${DRI_BY_PATH}/pci-${GPU1_PCI}-${kind} does not resolve to a device node"
-    want+="lxc.cgroup2.devices.deny: c 226:$((16#$(stat -c %T "$node"))) rwm"$'\n'
-  done
+  if ! two_card "$ct"; then
+    for kind in render card; do
+      node="$(readlink -f "${DRI_BY_PATH}/pci-${GPU1_PCI}-${kind}")"
+      [ "$(stat -L -c %F "$node" 2>/dev/null)" = "character special file" ] \
+        || die "${DRI_BY_PATH}/pci-${GPU1_PCI}-${kind} does not resolve to a device node"
+      want+="lxc.cgroup2.devices.deny: c 226:$((16#$(stat -c %T "$node"))) rwm"$'\n'
+    done
+  fi
   have="$(grep '^lxc.cgroup2.devices.deny: c 226:' "$conf" || true)"
-  [ "${have}"$'\n' = "$want" ] && return 0
+  [ "$have" = "${want%$'\n'}" ] && return 0
   cp -a "$conf" "${STATE_DIR}/${ct}.conf.bak.$(date -u +%Y%m%dT%H%M%SZ)"
   strip_drm_denies "$ct"
-  printf '%s' "$want" >>"$conf"
-  log "CT ${ct} denies GPU 1's DRM nodes: $(grep -o 'c 226:[0-9]*' <<<"$want" | paste -sd' ' -)"
+  if [ -n "$want" ]; then
+    printf '%s' "$want" >>"$conf"
+    log "CT ${ct} denies GPU 1's DRM nodes: $(grep -o 'c 226:[0-9]*' <<<"$want" | paste -sd' ' -)"
+  else
+    log "CT ${ct}: GPU 1's DRM deny rules removed"
+  fi
   return 1
 }
 
@@ -179,63 +239,71 @@ hip_devices() {  # <ct>: the GPUs ROCm lists for the agent user, on its login PA
     | grep -cE '^[[:space:]]+Name:[[:space:]]+gfx[0-9a-f]+[[:space:]]*$' || true
 }
 
-# A DeepSeek container without the card: stopped, no autostart, the shared memory limit,
+# A DeepSeek container without a card: stopped, no autostart, the shared memory limit,
 # no GPU entries and no deny rules.
 release() {  # <ct>
   ct_exists "$1" || return 0
   stop_ct "$1"
-  pct set "$1" --onboot 0 --memory "$SHARED_MEMORY_MIB"
+  if [ "$(onboot_of "$1")" != 0 ] || [ "$(memory_of "$1")" != "$SHARED_MEMORY_MIB" ]; then
+    pct set "$1" --onboot 0 --memory "$SHARED_MEMORY_MIB"
+  fi
   detach_gpus "$1"
   strip_drm_denies "$1"
 }
 
 preflight_take() {  # <ct>
-  local ct="$1" other
+  local ct="$1" pci
   [[ " ${DS_CTS} " == *" ${ct} "* ]] || die "take one of: ${DS_CTS}"
   ct_exists "$ct" || die "CT ${ct} does not exist; create-lxc-ds41-engine.sh creates it"
-  # CT 120 was removed on 2026-12-07; this catches a rebuilt CT 120 that mounts GPU 2.
-  if grep -q "pci-${GPU2_PCI}-render" "$CT120_CONF" 2>/dev/null; then
-    die "CT 120 holds GPU 2; remove its GPU 2 entries from ${CT120_CONF} first"
-  fi
-  for other in $DS_CTS; do
-    ct_exists "$other" || continue
-    ! holds_gpu1 "$other" || die "CT ${other} holds GPU 1 (two-card setup); undo it first"
+  # CT 120 was removed on 2026-12-07; this catches a rebuilt CT 120 that mounts a card <ct>
+  # takes. A DeepSeek container holding a card is no conflict: `take` releases it.
+  for pci in $(cards_of "$ct"); do
+    if grep -q "pci-${pci}-render" "$CT120_CONF" 2>/dev/null; then
+      die "CT 120 holds $(gpu_name "$pci") (${pci}); remove its entries from ${CT120_CONF} first"
+    fi
   done
   [ "$(stat -L -c %F "$KFD_NODE" 2>/dev/null)" = "character special file" ] || die "the host has no ${KFD_NODE}"
-  node_of "$GPU2_PCI" render >/dev/null; node_of "$GPU2_PCI" card >/dev/null
+  # Both cards' nodes: a one-card take denies GPU 1's, a two-card take passes them in.
+  for pci in "$GPU2_PCI" "$GPU1_PCI"; do
+    node_of "$pci" render >/dev/null; node_of "$pci" card >/dev/null
+  done
 }
 
 take() {  # <ct>
-  local ct="$1" other restart=false mem gpu1
+  local ct="$1" other restart=false mem
+  local -a cards=()
   preflight_take "$ct"
+  read -ra cards <<<"$(cards_of "$ct")"
   install -d -m 0700 "$STATE_DIR"
   for other in $DS_CTS; do
     [ "$other" = "$ct" ] || release "$other"
   done
 
-  gpu1="$(gpu1_entry)"
-  set_watchdog_map "${gpu1:+${gpu1},}${GPU2_PCI}=${ct}:@container"
+  set_watchdog_map "$(watchdog_map_for "$ct")"
   # The device entries take the container's own group IDs.
   start_ct "$ct"
-  attach_gpu2 "$ct" || restart=true
-  deny_gpu1 "$ct" || restart=true
+  attach_gpus "$ct" || restart=true
+  set_gpu1_denies "$ct" || restart=true
   mem="$(dev_memory_mib "$ct")"
   [ "$mem" -gt "$SHARED_MEMORY_MIB" ] || die "only ${mem} MiB left for CT ${ct}; check the other guests' limits"
-  pct set "$ct" --memory "$mem" --onboot 1
-  log "CT ${ct} memory -> ${mem} MiB, autostart on"
+  if [ "$(memory_of "$ct")" != "$mem" ] || [ "$(onboot_of "$ct")" != 1 ]; then
+    pct set "$ct" --memory "$mem" --onboot 1
+    log "CT ${ct} memory -> ${mem} MiB, autostart on"
+  fi
   if [ "$restart" = true ]; then
     stop_ct "$ct"
     start_ct "$ct"
   fi
-  [ "$(hip_devices "$ct")" = 1 ] || die "ROCm does not list exactly one GPU in CT ${ct}"
+  [ "$(hip_devices "$ct")" = "${#cards[@]}" ] \
+    || die "ROCm does not list exactly ${#cards[@]} GPU(s) in CT ${ct}"
 }
 
 status() {
-  local ct d pci
+  local ct d pci map
   for ct in $DS_CTS; do
     ct_exists "$ct" || continue
-    printf -- '--- CT %s: %s, onboot=%s, memory=%s MiB ---\n' "$ct" "$(ct_state "$ct")" \
-      "$(onboot_of "$ct")" "$(memory_of "$ct")"
+    printf -- '--- CT %s: %s, onboot=%s, memory=%s MiB, cards: %s ---\n' "$ct" "$(ct_state "$ct")" \
+      "$(onboot_of "$ct")" "$(memory_of "$ct")" "$(cards_held "$(conf_of "$ct")")"
     grep -E '^(dev[0-9]+: |lxc.cgroup2.devices.deny: )' "$(conf_of "$ct")" | sed 's/^/  /' || echo "  (no devices)"
     if [ "$(ct_state "$ct")" = running ] && holds_gpu "$ct"; then
       echo "  ROCm lists $(hip_devices "$ct") GPU(s)"
@@ -244,7 +312,9 @@ status() {
   echo "--- watchdog map: $(current_map) ---"
   for pci in "$GPU1_PCI" "$GPU2_PCI"; do
     d="/sys/bus/pci/devices/${pci}"
-    printf '  %s  vram=%5s MiB  gtt=%5s MiB\n' "$pci" \
+    map="$(map_entry "$pci")"
+    printf '  %s %s  held by %s  watchdog %s  vram=%5s MiB  gtt=%5s MiB\n' "$(gpu_name "$pci")" "$pci" \
+      "$(holders_of "$pci")" "${map:-none}" \
       "$(( $(cat "${d}/mem_info_vram_used" 2>/dev/null || echo 0) / 1048576 ))" \
       "$(( $(cat "${d}/mem_info_gtt_used" 2>/dev/null || echo 0) / 1048576 ))"
   done

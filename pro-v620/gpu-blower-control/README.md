@@ -28,8 +28,8 @@ B550-specific `nct6687` sysfs.
 
 | Blower | Card | Log name |
 | --- | --- | --- |
-| FAN4 | `0000:83:00.0` (top), CT 125 | `gpu2` |
-| FAN5 | `0000:03:00.0` (bottom), no workload | `gpu1` |
+| FAN4 | `0000:83:00.0` (top), CT 125, or CT 126 or CT 127 during an A/B run | `gpu2` |
+| FAN5 | `0000:03:00.0` (bottom), CT 125; idle during an A/B run | `gpu1` |
 
 `gpu1` and `gpu2` follow the repo's GPU numbering (GPU 1 `03:00.0`, GPU 2 `83:00.0`), and each log line
 names the card's PCI address, e.g. `gpu1 03:00.0[host] edge=62C hot=68C ov=0 -> 60%`.

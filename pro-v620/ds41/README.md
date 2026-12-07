@@ -1,15 +1,16 @@
 # DeepSeek-V4.1-Flash containers (CT 125, CT 126, CT 127)
 
-Three unprivileged LXCs run DeepSeek-V4.1-Flash-1017 engines on GPU 2 (`0000:83:00.0`). One
-of them holds the card at a time. Since 2026-10-31 CT 125 serves the model; CT 126 and
-CT 127 take the card only for A/B runs and are stopped otherwise. Its engine is upstream
+Three unprivileged LXCs run DeepSeek-V4.1-Flash-1017 engines on the V620s. One of them holds
+the cards at a time. Since 2026-10-31 CT 125 serves the model, and since 2026-12-07 on both
+cards, GPU 2 (`0000:83:00.0`) and GPU 1 (`0000:03:00.0`). CT 126 and CT 127 take GPU 2 alone,
+only for A/B runs, and are stopped otherwise. CT 125's engine is upstream
 [Strata](https://github.com/Niko1221/Strata)'s `strata-dsv41` with the gfx1030 patches of the
 private fork [marchah/strata-v620](https://github.com/marchah/strata-v620). Upstream removed the
 DeepSeek engine in 0.2.14 (2026-11-11), so the fork stays on `9b7a1d84f`, the last upstream commit
 that has it, and upstream releases no longer apply to CT 125. That repository
 holds the builds, the serving settings, the measurements and the host scripts for runs:
 `docs/V620-BASELINE.md` and `tools/v620/`. This directory creates the containers and moves
-GPU 2 between them.
+the cards between them.
 
 CT 125 and CT 126 were created on 2026-10-27 to compare upstream Strata's engine with
 llama.cpp on the same file (strata-ds41 #211). The strata-ds41 fork and its development
@@ -19,7 +20,7 @@ ported from, with CT 125 on the same file.
 
 | CT | Hostname | Runs | Guest firewall |
 | --- | --- | --- | --- |
-| 125 | `ds41-strata` | `strata-deepseek.service`: Strata's server (`serve/server.py`) with `strata-dsv41`, UD-Q4_K_XL with the DSpark drafter and the vision tower, 256K context, OpenAI-compatible API on `:1234`, no API key | None: it serves the LAN |
+| 125 | `ds41-strata` | `strata-deepseek.service`: Strata's server (`serve/server.py`) with `strata-dsv41` on both cards, UD-Q4_K_XL with the DSpark drafter and the vision tower, 256K context, OpenAI-compatible API on `:1234`, no API key | None: it serves the LAN |
 | 126 | `ds41-llama` | llama.cpp, the comparison engine; started only for a run | SSH in from the LAN; out, DNS to the router and the internet |
 | 127 | `ds41-maya` | Project Maya's `maya-ds4` on UD-Q4_K_XL, `maya-deepseek.service` (disabled) on `:1234`; started only for a run | the same as CT 126 |
 
@@ -34,7 +35,7 @@ On the Proxmox host, as root:
 ./create-lxc-ds41-engine.sh llama    # CT 126
 ./create-lxc-ds41-engine.sh maya     # CT 127
 ./install-maya.sh                    # CT 127: Maya, its pack, drafter and config
-./ds41-host.sh take 125              # GPU 2, its memory and autostart
+./ds41-host.sh take 125              # both cards, its memory and autostart
 ```
 
 | Setting | Value |
@@ -42,7 +43,7 @@ On the Proxmox host, as root:
 | Template | The newest build of Ubuntu 24.04's standard template (`UBUNTU_RELEASE`) |
 | ROCm | The newest `amdrocm-core-dev<series>-gfx1030` in AMD's repository, from the path for the container's Ubuntu release; under `/opt/rocm/core-<series>`, on every login's paths. A re-run keeps the newest series a container has; a newer series installs beside it by hand (`apt-get install amdrocm-core-dev<series>-gfx1030`). |
 | CPUs | `lxc.cgroup2.cpuset.cpus: 8-31,40-63` (cores 8-31 and their SMT siblings), `cores: 48`, the same set in all three. Strata's engine pins one thread per physical core. Other guests, such as CT 121, keep cores 0-7: Proxmox's balancer moves `cores` guests off the CPUs of a running container with its own cpuset. |
-| Memory | 64 GiB without GPU 2; `take` raises it (see below); swap 0 |
+| Memory | 64 GiB without a card; `take` raises it (see below); swap 0 |
 | Disk | 100 GB on `local-lvm` |
 | Mounts | `/models` (the model store, read-only), `/models-dev` (`/mnt/models/store/dev`, writable), `/owner-telemetry` (`/mnt/ds41-telemetry`, read-only) |
 | Limits | `lxc.prlimit.memlock: unlimited`: the engines page-lock host memory |
@@ -69,45 +70,84 @@ Engine builds and CT 125's service come from strata-v620 (`tools/v620/build-stra
 `build-llama.sh`, `build-tree.sh`, `serving.env`). Without GitHub credentials, engine commits
 come in as `git bundle`s (`build-tree.sh`). CT 125's server config lives in CT 125 only, in
 `/home/agent/strata-serve/deepseek41.json`; strata-v620's baseline, "Serving on one V620
-(CT 125, from 2026-10-31)", records how it was set up.
+(CT 125, from 2026-10-31)", records how it was set up, and the config adds `--gpus 0,1`
+since 2026-12-07.
 
-## GPU 2: `ds41-host.sh`
+## Serving on two GPUs
+
+Since 2026-12-07 CT 125 holds both cards and its Strata config passes `--gpus 0,1`. The rest
+is the one-card setup: UD-Q4_K_XL with DSpark and the vision tower, `--max-context 262144`,
+ROCm 10.2, the `r102` build, `DS4_FLOW_TP=1` and `DS4_DRAFT_VRAM=192`. The engine forms one
+tensor-parallel group over the two cards (`--tp 2`).
+
+The deployment check, on 2026-12-07 after `--gpus 0,1`:
+
+| Check | Result |
+| --- | --- |
+| Load | about 90 s, as a `--tp 2` group |
+| Experts in VRAM | 2,040 on one card and 1,851 on the other, against 972 on one card before |
+| VRAM free | 0.6 GB and 4.8 GB |
+| GTT | about 14-88 MiB |
+| Smoke run, not a benchmark | 15 requests, no hang. Warm, the 512-token essay decoded at 26.7 t/s and a 4.8K-token read went at 211 t/s. |
+| Peak junction | 58 °C |
+
+After a change to the build, the model files or the engine's settings, compare a new load
+with these. `./ds41-host.sh status` shows each card's holder, watchdog entry, VRAM and GTT
+use; read them after a real request.
+
+**The engine can hang at `--tp 2`.** On older builds it hung about 6 times in some 410
+requests across sessions (strata-v620's `docs/V620-BASELINE.md`, "Two GPUs"). The server
+detects a silent engine, writes a backtrace to `STRATA_HANG_BT` and ends the engine.
+
+## The cards: `ds41-host.sh`
 
 ```bash
-./ds41-host.sh take <125|126|127>   # GPU 2 to that container
+./ds41-host.sh take <125|126|127>   # that container's cards to it
 ./ds41-host.sh status
 ```
 
-CT 125 is GPU 2's default holder, so `take 125` ends an A/B run on CT 126 or CT 127.
+| Command | Cards | GPU 1's DRM nodes | Watchdog map | ROCm lists |
+| --- | --- | --- | --- | --- |
+| `take 125` | GPU 2 and GPU 1 | passed in | both cards to `125:@container` | 2 GPUs |
+| `take 126`, `take 127` | GPU 2 | denied | GPU 2 to `<ct>:@container`; GPU 1 idle, no entry | 1 GPU |
 
-`take` releases the other DeepSeek containers:
-stopped, autostart off, 64 GiB, no GPU entries. It maps GPU 2 to `<ct>:@container` in the
-thermal watchdog and keeps GPU 1's entry as it finds it: none while GPU 1 has no workload.
-It then passes `/dev/kfd` and GPU 2's render and card nodes into the
-container at their real names, denies GPU 1's DRM nodes in its device cgroup, sets its memory
-and autostart, and checks that ROCm lists exactly one GPU. A container that already holds the
-card keeps running. The released container can be started by hand for CPU work.
+CT 125 is the cards' default holder, so `take 125` ends an A/B run on CT 126 or CT 127. An
+A/B run gives CT 126 or CT 127 GPU 2 alone, as in their earlier runs, so its results compare
+with those, and with CT 125's one-card runs, not with CT 125 on two cards.
 
-Without the deny rules, KFD reports GPU 1 as well, and ROCm 10 fails with `Failed to set mem
-policy for GPU` ([Strata README](../strata/README.md)).
+`take` releases the other DeepSeek containers: stopped, autostart off, 64 GiB, no GPU
+entries and no deny rules. It rewrites the thermal watchdog's map for the cards it hands
+over; with GPU 2 alone, it drops a GPU 1 entry naming a DeepSeek container and keeps any
+other, such as a rebuilt CT 120's. It then passes `/dev/kfd` and each card's render and card
+nodes into the container at their real names, GPU 2's first, with the container's own
+`render` and `video` group IDs. A one-card container also gets GPU 1's DRM nodes denied in its
+device cgroup. `take` sets the container's memory and autostart and checks that ROCm lists
+exactly its cards. A container that already holds its cards keeps running: on CT 125's live
+setup, `take 125` changes nothing. The released containers can be started by hand for CPU
+work.
+
+Without the deny rules, KFD reports GPU 1 to a one-card container as well, and ROCm 10 fails
+with `Failed to set mem policy for GPU` ([Strata README](../strata/README.md)).
+
+The container that takes both cards is `TWO_CARD_CTS` in the script's config block, not a
+`take` option: a container's engine config names the GPUs it uses, as CT 125's `--gpus 0,1`
+does, so the two change together. To give GPU 1 to another workload, such as a rebuilt
+CT 120, take 125 out of `TWO_CARD_CTS` and `--gpus 0,1` out of CT 125's config, then run
+`take 125`.
 
 `take` keeps the lab's invariants, across a host reboot too: no two containers own a card,
-only the card's owner starts at boot, and the watchdog maps each card to the workload on it.
-It refuses while a rebuilt CT 120 holds GPU 2 or a DeepSeek container holds GPU 1.
+only the cards' holder starts at boot, and the watchdog maps each card to the workload on it.
+It refuses while a rebuilt CT 120 holds a card the container would take: GPU 2, or GPU 1 for
+CT 125.
+
+`status` shows each container's cards (`cards: GPU 2 + GPU 1`), device entries, deny rules
+and the GPUs ROCm lists, then each card's holder, watchdog entry, and VRAM and GTT use.
 
 `ds41-host-test.sh` runs `ds41-host.sh` against a mocked host.
 
-strata-v620's `tools/v620/host/` scripts run on pve from `/root`, the `host-*.sh` ones as
-`/root/ds41-211-host-*.sh`:
-
-- `host-to-125-2gpu.sh` gives CT 125 GPU 1 as well, with CT 120 stopped, and maps both
-  cards to `125:@container`. `take` refuses while CT 125 holds GPU 1.
-- `host-restore.sh` ends a two-card run: GPU 2 only for CT 125, GPU 1 back to CT 120, which
-  it starts. It also writes GPU 1's deny rules into CT 126, which does no harm.
-- `host-to-125-2gpu.sh` stops CT 120 and `host-restore.sh` starts it. CT 120 was removed on
-  2026-12-07, so check both in strata-v620 before the next two-card run.
-- `ds41-211-gate.sh` gates every full-model run: the other DeepSeek containers stopped, the
-  target holding GPU 2, the watchdog mapping GPU 2 to it, and the host memory reserves.
+strata-v620's `tools/v620/host/ds41-211-gate.sh`, run on pve from `/root`, gates every
+full-model run: the other DeepSeek containers stopped, the watchdog mapping each card the
+target holds to it, and the host memory reserves.
 
 ### Memory
 
@@ -136,7 +176,7 @@ files. The packs sit under `/models-dev/211-upstream-spike/`.
 engine, `maya-ds4`, which Strata's `strata-dsv41` was ported from. It runs Maya's own setup
 without questions: `--ds4-quant gguf-q4` (UD-Q4_K_XL, which the setup installs when asked but
 no longer lists), one GPU, a 262,144-token context, DSpark on. The setup reads the cards from
-the kernel's KFD topology in sysfs, so it runs while CT 125 holds GPU 2.
+the kernel's KFD topology in sysfs, so it runs while CT 125 holds the cards.
 
 | Part | Where (CT 127) | Pinned by |
 | --- | --- | --- |
@@ -162,6 +202,7 @@ the kernel's KFD topology in sysfs, so it runs while CT 125 holds GPU 2.
 The watchdog stops a service with `pct exec <VMID> -- systemctl stop <unit>`, and the
 engines' runs are not services. A map entry `<VMID>:@container` stops the whole container
 with `pct stop` instead; an already-stopped container counts as stopped. While CT 125 holds
-the card the map is `0000:83:00.0=125:@container`. GPU 1 has no workload and no entry, so
-an over-temp GPU 1 stops the container holding GPU 2. As for any trip,
-check cooling before starting the container again.
+both cards the map is `0000:03:00.0=125:@container,0000:83:00.0=125:@container`, so either
+card's trip stops CT 125. During an A/B run the map is `0000:83:00.0=<ct>:@container`: GPU 1
+is idle with no entry, and an over-temp GPU 1 stops the container holding GPU 2. As for any
+trip, check cooling before starting the container again.
