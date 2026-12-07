@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Hand the V620s to one of the DeepSeek-V4.1-Flash containers (README.md): CT 125
-# ds41-strata (Strata's engine, the one that serves), CT 126 ds41-llama (llama.cpp) or CT 127
-# ds41-maya (Project Maya). Runs on the Proxmox HOST as root, after create-lxc-ds41-engine.sh.
+# ds41-strata (Strata's engine, the one that serves), CT 126 ds41-llama (llama.cpp), CT 127
+# ds41-maya (Project Maya, one card) or CT 128 ds41-maya2 (Project Maya, two cards). Runs on
+# the Proxmox HOST as root, after create-lxc-ds41-engine.sh.
 #
-#   ./ds41-host.sh take <125|126|127>   # that container's cards to it; the other ones stopped
-#                                       # with autostart off. `take 125` ends an A/B run.
+#   ./ds41-host.sh take <125|126|127|128>   # that container's cards to it; the other ones stopped
+#                                           # with autostart off. `take 125` ends an A/B run.
 #   ./ds41-host.sh status
 #
-# CT 125 takes both cards (TWO_CARD_CTS): its Strata config passes `--gpus 0,1` since
-# 2026-12-07. CT 126 and CT 127 take GPU 2 (0000:83:00.0) alone, as in their earlier A/B
-# runs, and GPU 1 (0000:03:00.0) is idle meanwhile.
+# CT 125 and CT 128 take both cards (TWO_CARD_CTS): CT 125's Strata config passes `--gpus 0,1`
+# since 2026-12-07, and CT 128's Maya config `--tp 2`. CT 126 and CT 127 take GPU 2
+# (0000:83:00.0) alone, as in their earlier A/B runs, and GPU 1 (0000:03:00.0) is idle meanwhile.
 #
 # `take` keeps the lab's two invariants, across a host reboot too: no two containers own a
 # card, and the thermal watchdog maps each card to the workload on it.
@@ -26,10 +27,10 @@
 # denies neither.
 set -Eeuo pipefail
 
-readonly DS_CTS="125 126 127"
+readonly DS_CTS="125 126 127 128"
 # The containers that take both cards; the others take GPU 2 alone. A container's engine
 # config names the GPUs it uses, so a change here goes with a change there.
-readonly TWO_CARD_CTS="125"
+readonly TWO_CARD_CTS="125 128"
 readonly LXC_CONF_DIR="${LXC_CONF_DIR:-/etc/pve/lxc}"
 readonly CT120_CONF="${CT120_CONF:-${LXC_CONF_DIR}/120.conf}"
 readonly STATE_DIR="${STATE_DIR:-/root/ds41}"
@@ -104,7 +105,7 @@ node_of() {  # <pci> <card|render>: the card's real node name, e.g. renderD128
 ct_gid() { pct exec "$1" -- getent group "$2" | cut -d: -f3; }  # <ct> <group>
 
 # A config holds a card when it passes the card's render node through: as a device entry at
-# the real name (CT 125-127), or as a by-path mount entry (CT 120's provisioner).
+# the real name (CT 125-128), or as a by-path mount entry (CT 120's provisioner).
 holds_card() {  # <conf> <pci>
   local render
   render="$(node_of "$2" render 2>/dev/null)" || return 1
@@ -323,6 +324,6 @@ status() {
 case "${1:-status}" in
   take) require_root; take "${2:-}" ;;
   status) ;;
-  *) die "usage: $0 {take <125|126|127>|status}" ;;
+  *) die "usage: $0 {take <125|126|127|128>|status}" ;;
 esac
 status
