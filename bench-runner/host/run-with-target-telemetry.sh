@@ -5,7 +5,7 @@ set -Eeuo pipefail
 # Run on the Proxmox host. Wrap a benchmark command (typically
 #   pct exec <bench-vmid> -- bash -lc '<llm-bench-* wrapper>'
 # ) so that while it runs we sample telemetry *inside the target model
-# container* (CT 120 by default), not the bench-runner.
+# container* (GPU_VMID, required), not the bench-runner.
 #
 # Why: the bench-runner LXC is unprivileged and sees only its own
 # lxcfs-virtualised /proc, so the in-LXC sampler's CPU/RAM/process metrics
@@ -27,7 +27,8 @@ readonly SCRIPT_DIR
 readonly SAMPLER="${SCRIPT_DIR}/../scripts/benchmarks/system-sampler.py"
 readonly BMC_SAMPLER="${SCRIPT_DIR}/bmc-sampler.py"
 
-GPU_VMID="${GPU_VMID:-120}"
+# The model container to sample. Required: the Ansible batch passes it.
+GPU_VMID="${GPU_VMID:-}"
 BENCH_VMID="${BENCH_VMID:-200}"
 TELEMETRY_INTERVAL="${TELEMETRY_INTERVAL:-1}"
 # ipmitool needs ~3 s per read.
@@ -48,11 +49,11 @@ usage() {
 Wrap a benchmark command with target-container (model server) telemetry.
 
 Run on the Proxmox host as root:
-  GPU_VMID=120 BENCH_VMID=200 \
+  GPU_VMID=<ct> BENCH_VMID=200 \
     ./run-with-target-telemetry.sh -- pct exec 200 -- bash -lc 'llm-bench-baseline'
 
-Env overrides:
-  GPU_VMID=120                   Target (model) container to sample.
+Env:
+  GPU_VMID=<ct>                  Target (model) container to sample. Required.
   BENCH_VMID=200                 Bench-runner container that owns /results.
   TELEMETRY_INTERVAL=1           Seconds between target samples.
   BMC_INTERVAL=10                Seconds between BMC temperature samples.
@@ -68,6 +69,7 @@ fi
 # Allow callers to write `... -- pct exec ...` for readability.
 [[ ${1:-} == "--" ]] && shift
 [[ $# -gt 0 ]] || die "no command given (usage: run-with-target-telemetry.sh -- <command...>)"
+[[ -n ${GPU_VMID} ]] || die "set GPU_VMID to the model container to sample"
 
 command -v pct >/dev/null 2>&1 || die "pct not found (run on the Proxmox host)"
 

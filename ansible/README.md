@@ -1,13 +1,16 @@
 # Ansible: one-command benchmark batch
 
 Drives the LLM-runtime benchmark batch on the Proxmox host from this machine.
-`gpu` picks the V620 to benchmark through the container that serves it: GPU 1 is
-CT 120 (Qwen3.6-35B-A3B on llama.cpp, the default). The `gpus` map in `benchmark.yml`
-holds each one's model, context, slot counts, reload helper and results folder. `gpu=2`
-stops with an error: its llama.cpp target, CT 123, was removed on 2026-12-03, and CT 125
-serves another engine and model on that card. `model` runs a model that is not deployed in
-that container instead, for a usage test: its entry in the `models` map overrides the GPU's.
-The map is empty; `glm53f`, GLM-5.3-Flash in CT 123, stops with an error too. It:
+`gpu` picks the V620 to benchmark through the container that serves it, and neither card
+has one now. `gpu=1`, the default, stops with an error: its target, CT 120 (Qwen3.6-35B-A3B
+on llama.cpp), was removed on 2026-12-07. `gpu=2` stops too: its llama.cpp target, CT 123,
+was removed on 2026-12-03, and CT 125 serves another engine and model on that card. The
+`gpus` map in `benchmark.yml` keeps GPU 1's entry, CT 120 as its provisioner builds it: model,
+context, slot counts, reload helper and results folder. After a rebuild or a restore
+([pro-v620/](../pro-v620/README.md#ct-120-provisioning)), remove `"1"` from `retired_gpus` to
+benchmark it again. `model` runs a model that is not deployed in that container instead,
+for a usage test: its entry in the `models` map overrides the GPU's. The map is empty;
+`glm53f`, GLM-5.3-Flash in CT 123, stops with an error too. Once a GPU has a target, it:
 
 1. pushes the local `bench-runner/` suite to the host (latest, incl. uncommitted),
 2. provisions CT 200 if it is missing (idempotent), or starts it if it is stopped and
@@ -16,7 +19,7 @@ The map is empty; `glm53f`, GLM-5.3-Flash in CT 123, stops with an error too. It
 4. checks the GPU container is serving its model and has its reload helper, then
    (re)loads the model at the chosen `--parallel`,
 5. runs the batch: the regression items (baseline, concurrency sweep, input-length
-   sweep, soak), then the agent-session and document-ingestion workloads at CT 120's
+   sweep, soak), then the agent-session and document-ingestion workloads at the server's
    operational slot layout (`bench-runner/BENCHMARKS.md`),
 6. fetches the new result folders into `pro-v620/results/llamacpp/parallel-<n>/`.
 
@@ -39,7 +42,9 @@ orchestrates the existing bash scripts rather than reimplementing them.
 
 ## Run
 
-The repo-root `Makefile` wraps the common invocations (run from the repo root):
+The repo-root `Makefile` wraps the common invocations (run from the repo root). `bench`,
+`smoke` and `context-sweep` stop at the playbook's first task while neither GPU has a target;
+the comments below describe a run on a rebuilt CT 120.
 
 ```bash
 make help            # list targets
@@ -64,14 +69,15 @@ ansible-playbook ansible/benchmark.yml -e @ansible/secrets.yml
 ansible-playbook ansible/benchmark.yml -e @ansible/secrets.yml -e parallel=1
 ```
 
-Useful extra vars: `gpu` (`1`; `2` stops with an error), `model` (none defined),
+Useful extra vars: `gpu` (`1` or `2`; each stops with an error while it is in `retired_gpus`),
+`model` (none defined),
 `parallel` (benchmark concurrency, default 4 on GPU 1), `restore_parallel` (what the server
 is reloaded to when the run finishes: 2 on CT 120, the operational `--parallel`; decoupled
 from `parallel` so a benchmark never leaves prod downgraded; the workloads item also runs at
 it), `agent_depth` (where agent sessions stop), `suite` (`full`, `short` or `workloads`),
 `run_agent_sessions` and `run_doc_ingest` (drop one workload), `reload_model=false` (skip
 the model reload), `runtime_label=<name>` (force a separate results folder), or override the `benchmarks`
-list. An item is a command string, or `{cmd, parallel}` to reload CT 120 at its own slot
+list. An item is a command string, or `{cmd, parallel}` to reload the server at its own slot
 count first. The workloads' results land in the same `parallel-<n>/` folder as the rest
 of the batch; their summaries record the slot layout they ran on.
 
@@ -91,7 +97,7 @@ ansible-playbook -i ansible/inventory.ini ansible/benchmark.yml -e @ansible/secr
 ```
 
 The sweep walks the model through small per-context reloads, so `run-context-sweep.sh`
-restores CT 120 to the configured context/`--parallel` via an EXIT trap when it finishes —
+restores the GPU container to the configured context/`--parallel` via an EXIT trap when it finishes —
 even if it errors or is interrupted. A failed sweep no longer aborts the play (results are
 still fetched); the failure is reported at the end.
 
@@ -105,7 +111,6 @@ still fetched); the failure is reported at the end.
   run every invocation. A run that fails partway leaves a CT 200 it started running.
 - The batch also samples the BMC's DIMM temperatures on the host and flags the
   66 °C bandwidth cap in each run's `REPORT.md` and `SLO.md` (`bench-runner/BENCHMARKS.md`).
-- The batch auto-retargets CT 120's current IP before running, so a recreated or
-  renumbered model container (e.g. after recreating CT 120 or a model swap that
-  picks up a new DHCP lease) is benchmarked correctly without hand-editing
-  `local-model.env`.
+- The batch auto-retargets the GPU container's current IP before running, so a recreated or
+  renumbered model container (e.g. a rebuilt CT 120, or a model swap that picks up a new
+  DHCP lease) is benchmarked correctly without hand-editing `local-model.env`.

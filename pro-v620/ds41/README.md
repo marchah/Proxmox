@@ -41,7 +41,7 @@ On the Proxmox host, as root:
 | --- | --- |
 | Template | The newest build of Ubuntu 24.04's standard template (`UBUNTU_RELEASE`) |
 | ROCm | The newest `amdrocm-core-dev<series>-gfx1030` in AMD's repository, from the path for the container's Ubuntu release; under `/opt/rocm/core-<series>`, on every login's paths. A re-run keeps the newest series a container has; a newer series installs beside it by hand (`apt-get install amdrocm-core-dev<series>-gfx1030`). |
-| CPUs | `lxc.cgroup2.cpuset.cpus: 8-31,40-63` (cores 8-31 and their SMT siblings), `cores: 48`, the same set in all three. Strata's engine pins one thread per physical core. CT 120 and CT 121 keep cores 0-7: Proxmox's balancer moves `cores` guests off the CPUs of a running container with its own cpuset. |
+| CPUs | `lxc.cgroup2.cpuset.cpus: 8-31,40-63` (cores 8-31 and their SMT siblings), `cores: 48`, the same set in all three. Strata's engine pins one thread per physical core. Other guests, such as CT 121, keep cores 0-7: Proxmox's balancer moves `cores` guests off the CPUs of a running container with its own cpuset. |
 | Memory | 64 GiB without GPU 2; `take` raises it (see below); swap 0 |
 | Disk | 100 GB on `local-lvm` |
 | Mounts | `/models` (the model store, read-only), `/models-dev` (`/mnt/models/store/dev`, writable), `/owner-telemetry` (`/mnt/ds41-telemetry`, read-only) |
@@ -82,7 +82,8 @@ CT 125 is GPU 2's default holder, so `take 125` ends an A/B run on CT 126 or CT 
 
 `take` releases the other DeepSeek containers:
 stopped, autostart off, 64 GiB, no GPU entries. It maps GPU 2 to `<ct>:@container` in the
-thermal watchdog, then passes `/dev/kfd` and GPU 2's render and card nodes into the
+thermal watchdog and keeps GPU 1's entry as it finds it: none while GPU 1 has no workload.
+It then passes `/dev/kfd` and GPU 2's render and card nodes into the
 container at their real names, denies GPU 1's DRM nodes in its device cgroup, sets its memory
 and autostart, and checks that ROCm lists exactly one GPU. A container that already holds the
 card keeps running. The released container can be started by hand for CPU work.
@@ -92,7 +93,7 @@ policy for GPU` ([Strata README](../strata/README.md)).
 
 `take` keeps the lab's invariants, across a host reboot too: no two containers own a card,
 only the card's owner starts at boot, and the watchdog maps each card to the workload on it.
-It refuses while CT 120 holds GPU 2 or a DeepSeek container holds GPU 1.
+It refuses while a rebuilt CT 120 holds GPU 2 or a DeepSeek container holds GPU 1.
 
 `ds41-host-test.sh` runs `ds41-host.sh` against a mocked host.
 
@@ -103,6 +104,8 @@ strata-v620's `tools/v620/host/` scripts run on pve from `/root`, the `host-*.sh
   cards to `125:@container`. `take` refuses while CT 125 holds GPU 1.
 - `host-restore.sh` ends a two-card run: GPU 2 only for CT 125, GPU 1 back to CT 120, which
   it starts. It also writes GPU 1's deny rules into CT 126, which does no harm.
+- `host-to-125-2gpu.sh` stops CT 120 and `host-restore.sh` starts it. CT 120 was removed on
+  2026-12-07, so check both in strata-v620 before the next two-card run.
 - `ds41-211-gate.sh` gates every full-model run: the other DeepSeek containers stopped, the
   target holding GPU 2, the watchdog mapping GPU 2 to it, and the host memory reserves.
 
@@ -159,5 +162,6 @@ the kernel's KFD topology in sysfs, so it runs while CT 125 holds GPU 2.
 The watchdog stops a service with `pct exec <VMID> -- systemctl stop <unit>`, and the
 engines' runs are not services. A map entry `<VMID>:@container` stops the whole container
 with `pct stop` instead; an already-stopped container counts as stopped. While CT 125 holds
-the card the map is `0000:03:00.0=120:llamacpp,0000:83:00.0=125:@container`. As for any trip,
+the card the map is `0000:83:00.0=125:@container`. GPU 1 has no workload and no entry, so
+an over-temp GPU 1 stops the container holding GPU 2. As for any trip,
 check cooling before starting the container again.

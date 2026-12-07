@@ -9,13 +9,14 @@ set -Eeuo pipefail
 # cache) is usually the dominant VRAM/serving bottleneck, so this maps it.
 #
 # Each context reload runs the GPU container's reload helper (rewrite env + restart,
-# blocks until the server is healthy again): CT 120's `llamacpp-reload` by default,
-# CT 123's `llamacpp-qwen38fn-reload` with RELOAD_HELPER.
+# blocks until the server is healthy again). GPU_VMID is required. The model, helper and
+# restore defaults are those of CT 120 as pro-v620/create-lxc-llamacpp-qwen3.6-35b-a3b.sh
+# builds it; set them for another container.
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly SCRIPT_DIR
 
-GPU_VMID="${GPU_VMID:-120}"
+GPU_VMID="${GPU_VMID:-}"
 BENCH_VMID="${BENCH_VMID:-200}"
 MODEL_KEY="${MODEL_KEY:-qwen3.6-35b-a3b}"
 MODEL_PARALLEL="${MODEL_PARALLEL:-1}"
@@ -36,15 +37,15 @@ Sweep the model's context length and record VRAM / TTFT / throughput per step.
 Reloads use the GPU container's helper: <helper> <context> <parallel>.
 
 Run on the Proxmox host as root:
-  ./run-context-sweep.sh
+  GPU_VMID=<ct> ./run-context-sweep.sh
 
-Env overrides:
-  GPU_VMID=120 BENCH_VMID=200   Container ids.
+Env (GPU_VMID is required; the model, helper and restore defaults are CT 120's, as
+pro-v620/create-lxc-llamacpp-qwen3.6-35b-a3b.sh builds it):
+  GPU_VMID=<ct> BENCH_VMID=200  Container ids.
   MODEL_KEY=qwen3.6-35b-a3b     Model identifier (results label).
   MODEL_PARALLEL=1              Parallel slots used at each reload.
   RELOAD_HELPER=/usr/local/bin/llamacpp-reload
-                                Reload helper in the GPU container (CT 123:
-                                /usr/local/bin/llamacpp-qwen38fn-reload).
+                                Reload helper in the GPU container.
   RESTORE_CONTEXT=262144        Context to restore the GPU container to when the sweep ends.
   RESTORE_PARALLEL=2            Parallel slots to restore it to when the sweep ends.
   CONTEXTS="4096 16384 32768 65536"
@@ -135,6 +136,7 @@ main() {
   require_root
   require_command pct
   require_command python3
+  [[ -n ${GPU_VMID} ]] || die "set GPU_VMID to the container that serves the model"
   pct status "${GPU_VMID}" >/dev/null 2>&1 || die "GPU container ${GPU_VMID} not found"
   pct status "${BENCH_VMID}" >/dev/null 2>&1 || die "bench container ${BENCH_VMID} not found"
   pct exec "${GPU_VMID}" -- test -x "${RELOAD_HELPER}" || die "CT ${GPU_VMID} has no ${RELOAD_HELPER}"

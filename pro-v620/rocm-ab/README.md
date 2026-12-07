@@ -326,8 +326,9 @@ journalctl -fu rocm-ab-p1
 
 `run-phase.sh` disables `CT_SERVICE` for the phase, binds the model volume into `CT`
 read-only, and when the phase finishes or fails it runs `card.sh restore`: the card returns
-to `amdgpu` at `AB_OFFSET_MV` (default 0), and `CT_SERVICE` is re-enabled. CT 120's card is
-never touched.
+to `amdgpu` at `AB_OFFSET_MV` (default 0), and `CT_SERVICE` is re-enabled. GPU 1
+(`0000:03:00.0`) is never touched. With `GPU1_HEALTH` set to the `/health` URL of a model
+server on GPU 1, `card.sh` checks after every move that it still answers.
 
 ⚠️ **Cancelling with `systemctl stop` skips the restore.** Stopping the unit kills the whole
 process group, so the restore started by the exit trap dies too, leaving the card on `vfio-pci`
@@ -345,7 +346,7 @@ Per round and model: `llama-bench -p 512 -n 128 -d 0,8192,32768 -r 3` and
   passed-through card. `run-phase.sh` runs
   [`thermal-guard.sh`](../qwen38-flash-next/thermal-guard.sh) on whichever side holds the
   card. On the host its patterns name only the bench tools: `llama-server` would also match
-  CT 120's production server, whose processes the host can see.
+  a model server in another container, whose processes the host can see.
 - `card.sh` refuses to unbind while host processes hold the card, waits for QEMU to release
   it before rebinding, and stops if the DRM node names `CT` mounts have changed.
 - Moving the card clears its OverDrive state. Each move re-applies `AB_OFFSET_MV` on that

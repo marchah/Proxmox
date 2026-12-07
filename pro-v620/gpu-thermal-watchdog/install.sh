@@ -2,8 +2,8 @@
 #
 # Install the GPU thermal watchdog on the Proxmox host — last-resort over-temp
 # protection for the Radeon Pro V620(s). If either card's junction/mem crosses the
-# trip temp (default 102C junction / 101C mem), it gracefully stops the LLM server
-# (llama.cpp in CT 120) so the card cools before the 105C hardware emergency reset.
+# trip temp (default 102C junction / 101C mem), it gracefully stops the workload that
+# owns the card (GPU_SERVICE_MAP) so it cools before the 105C hardware emergency reset.
 #
 # Run on the Proxmox host as root. Idempotent — safe to re-run.
 #

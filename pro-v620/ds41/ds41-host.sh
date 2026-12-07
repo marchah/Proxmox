@@ -61,11 +61,10 @@ set_watchdog_map() {  # <map>
   log "watchdog map -> ${want}"
 }
 
-# GPU 1's entry stays whatever owns GPU 1 now (CT 120's server).
+# GPU 1's entry, if the map has one, stays as it is. GPU 1 has no workload, so the map
+# has no entry for it, and none is added.
 gpu1_entry() {
-  local e
-  e="$(current_map | tr ',' '\n' | grep "^${GPU1_PCI}=" || true)"
-  echo "${e:-${GPU1_PCI}=120:llamacpp}"
+  current_map | tr ',' '\n' | grep "^${GPU1_PCI}=" || true
 }
 
 node_of() {  # <pci> <card|render>: the card's real node name, e.g. renderD128
@@ -194,6 +193,7 @@ preflight_take() {  # <ct>
   local ct="$1" other
   [[ " ${DS_CTS} " == *" ${ct} "* ]] || die "take one of: ${DS_CTS}"
   ct_exists "$ct" || die "CT ${ct} does not exist; create-lxc-ds41-engine.sh creates it"
+  # CT 120 was removed on 2026-12-07; this catches a rebuilt CT 120 that mounts GPU 2.
   if grep -q "pci-${GPU2_PCI}-render" "$CT120_CONF" 2>/dev/null; then
     die "CT 120 holds GPU 2; remove its GPU 2 entries from ${CT120_CONF} first"
   fi
@@ -206,14 +206,15 @@ preflight_take() {  # <ct>
 }
 
 take() {  # <ct>
-  local ct="$1" other restart=false mem
+  local ct="$1" other restart=false mem gpu1
   preflight_take "$ct"
   install -d -m 0700 "$STATE_DIR"
   for other in $DS_CTS; do
     [ "$other" = "$ct" ] || release "$other"
   done
 
-  set_watchdog_map "$(gpu1_entry),${GPU2_PCI}=${ct}:@container"
+  gpu1="$(gpu1_entry)"
+  set_watchdog_map "${gpu1:+${gpu1},}${GPU2_PCI}=${ct}:@container"
   # The device entries take the container's own group IDs.
   start_ct "$ct"
   attach_gpu2 "$ct" || restart=true

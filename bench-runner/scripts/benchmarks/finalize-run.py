@@ -2,9 +2,9 @@
 """Regenerate a run's SLO + report after run-level target telemetry is merged.
 
 The benchmark suite writes SLO.md / REPORT.md inside the bench-runner *before*
-the host wrapper merges target-telemetry.jsonl (the model-server telemetry from
-CT 120). This re-runs the evaluators for a finished run directory so those
-artifacts reflect the merged target telemetry.
+the host wrapper merges target-telemetry.jsonl (the telemetry sampled in the
+model container). This re-runs the evaluators for a finished run directory so
+those artifacts reflect the merged target telemetry.
 
 It is idempotent and no-ops on a run dir with no manifest.json (e.g. a parameter
 sweep, which produces curve.json/curve.md but no report). Its exit code reflects

@@ -3,8 +3,9 @@
 #
 # Drives the real script against a mocked `pct`/`systemctl` and checks, after each step and
 # after a simulated reboot, that one DeepSeek container at most holds GPU 2, that only the
-# card's owner starts at boot, that the watchdog map names the container on the card, and
-# that nothing acts on CT 123, which was removed on 2026-12-03. Same approach as
+# card's owner starts at boot, that the watchdog map names the container on the card and
+# nothing on GPU 1, which has no workload, and that nothing acts on CT 120 or CT 123, which
+# were removed on 2026-12-07 and 2026-12-03. Same approach as
 # ../glm53-flash/ct123-test-host-test.sh.
 set -uo pipefail
 
@@ -20,13 +21,12 @@ new_host() {
   # The physical path: readlink -f resolves /var to /private/var on macOS.
   T="$(cd "$(mktemp -d)" && pwd -P)"; export T
   mkdir -p "$T/lxc" "$T/bin" "$T/state" "$T/dri"
-  printf 'memory: 16384\nonboot: 1\n' >"$T/lxc/120.conf"
   printf 'memory: 8192\nonboot: 1\n' >"$T/lxc/121.conf"
   for ct in 125 126 127; do printf 'memory: 65536\nonboot: 0\n' >"$T/lxc/$ct.conf"; done
-  echo running >"$T/status.120"; echo running >"$T/status.121"
+  echo running >"$T/status.121"
   echo running >"$T/status.125"; echo stopped >"$T/status.126"; echo stopped >"$T/status.127"
-  # No container holds GPU 2 yet, so the map has no entry for it.
-  echo "GPU_SERVICE_MAP=${GPU1}=120:llamacpp" >"$T/wd.env"
+  # No container holds GPU 2 yet and GPU 1 has no workload, so the map is empty.
+  echo "GPU_SERVICE_MAP=" >"$T/wd.env"
   echo 'MemTotal:       528014336 kB' >"$T/meminfo"   # 515,639 MiB, as pve
   # by-path links resolve to the real node names, as udev's do
   : >"$T/dri/renderD128"; : >"$T/dri/card1"; : >"$T/dri/renderD129"; : >"$T/dri/card2"
@@ -123,12 +123,13 @@ autostart() {  # the containers among CT 125-127 that start at boot
   local ct
   for ct in 125 126 127; do [ "$(onboot "$ct")" = 1 ] && printf '%s ' "$ct"; done
 }
-owns_alone() {  # <ct>: the one GPU 2 holder, the one that autostarts, and the map's entry
-  local ct="$1" other
+owns_alone() {  # <ct> [GPU 1 map entry]: the one GPU 2 holder, the one that autostarts, the map
+  local ct="$1" gpu1="${2:-}" other
   [ "$(gpu_holders)" = "$ct " ] && ok "only CT $ct holds GPU 2 of CT 125-127" || bad "GPU 2 holders: $(gpu_holders)"
-  grep -qE '(^| )123( |$)' "$T/pct.log" && bad "pct was run on CT 123" || ok "nothing acts on CT 123"
+  grep -qE '(^| )12[03]( |$)' "$T/pct.log" && bad "pct was run on CT 120 or CT 123" || ok "nothing acts on CT 120 or CT 123"
   [ "$(autostart)" = "$ct " ] && ok "only CT $ct starts at boot" || bad "autostart: $(autostart)"
-  [ "$(map)" = "${GPU1}=120:llamacpp,${GPU2}=${ct}:@container" ] && ok "watchdog: GPU 2 -> CT $ct" || bad "map is $(map)"
+  [ "$(map)" = "${gpu1:+${gpu1},}${GPU2}=${ct}:@container" ] \
+    && ok "watchdog: GPU 2 -> CT $ct, GPU 1 ${gpu1:-unmapped}" || bad "map is $(map)"
   grep -q '^lxc.cgroup2.devices.deny: c 226:129 rwm$' "$T/lxc/$ct.conf" \
     && grep -q '^lxc.cgroup2.devices.deny: c 226:2 rwm$' "$T/lxc/$ct.conf" \
     && ok "CT $ct denies GPU 1's nodes" || bad "CT $ct lacks GPU 1's deny rules"
@@ -146,14 +147,14 @@ echo "=== 1. take 125 while no container holds GPU 2 ==="
 new_host
 run take 125 || { bad "take 125 exited non-zero"; tail_log; }
 owns_alone 125
-[ "$(memory 125)" = 474679 ] && ok "CT 125 gets what the running guests leave (474,679 MiB)" || bad "CT 125 memory $(memory 125)"
+[ "$(memory 125)" = 491063 ] && ok "CT 125 gets what the running guests leave (491,063 MiB)" || bad "CT 125 memory $(memory 125)"
 grep -q '^dev0: '"$T"'/kfd,gid=993,mode=0660$' "$T/lxc/125.conf" && ok "/dev/kfd with render's group" || bad "no kfd entry"
 
 echo "=== 2. take 126 moves the card from CT 125 ==="
 run take 126 || { bad "take 126 exited non-zero"; tail_log; }
 owns_alone 126
 [ "$(cat "$T/status.126")" = running ] && ok "CT 126 started" || bad "CT 126 is $(cat "$T/status.126")"
-[ "$(memory 126)" = 474679 ] && ok "CT 126 memory 474,679 MiB" || bad "CT 126 memory $(memory 126)"
+[ "$(memory 126)" = 491063 ] && ok "CT 126 memory 491,063 MiB" || bad "CT 126 memory $(memory 126)"
 
 echo "=== 3. simulated host reboot: only the owner comes back ==="
 for ct in 125 126 127; do
@@ -167,7 +168,7 @@ echo "=== 3b. take 127 moves the card from CT 126 ==="
 run take 127 || { bad "take 127 exited non-zero"; tail_log; }
 owns_alone 127
 [ "$(cat "$T/status.127")" = running ] && ok "CT 127 started" || bad "CT 127 is $(cat "$T/status.127")"
-[ "$(memory 127)" = 474679 ] && ok "CT 127 memory 474,679 MiB" || bad "CT 127 memory $(memory 127)"
+[ "$(memory 127)" = 491063 ] && ok "CT 127 memory 491,063 MiB" || bad "CT 127 memory $(memory 127)"
 
 echo "=== 4. take 125: CT 125 serving, CT 126 also holds GPU 2, CT 123's saved state left over ==="
 rm -rf "$T"; new_host
@@ -179,12 +180,12 @@ gpu2_entries() {
 { printf 'memory: 466487\nonboot: 1\n'; gpu2_entries; } >"$T/lxc/125.conf"
 { printf 'memory: 466487\nonboot: 0\n'; gpu2_entries; } >"$T/lxc/126.conf"
 echo running >"$T/status.125"; echo stopped >"$T/status.126"
-echo "GPU_SERVICE_MAP=${GPU1}=120:llamacpp,${GPU2}=125:@container" >"$T/wd.env"
+echo "GPU_SERVICE_MAP=${GPU2}=125:@container" >"$T/wd.env"
 echo 1 >"$T/state/123.onboot.before-take"
 echo "${GPU1}=120:llamacpp,${GPU2}=123:llamacpp-qwen38fn" >"$T/state/watchdog-map.before-take"
 run take 125 || { bad "take 125 exited non-zero"; tail_log; }
 owns_alone 125
-[ "$(memory 125)" = 474679 ] && ok "CT 125 memory 466,487 -> 474,679 MiB" || bad "CT 125 memory $(memory 125)"
+[ "$(memory 125)" = 491063 ] && ok "CT 125 memory 466,487 -> 491,063 MiB" || bad "CT 125 memory $(memory 125)"
 grep -qE '^(shutdown|stop|start) 125' "$T/pct.log" && bad "CT 125 was restarted" || ok "CT 125 kept running"
 [ ! -s "$T/systemctl.log" ] && ok "watchdog not restarted (map unchanged)" || bad "systemctl: $(cat "$T/systemctl.log")"
 
@@ -193,15 +194,23 @@ cp -R "$T/lxc" "$T/lxc.before"; cp "$T/wd.env" "$T/wd.before"
 run take 124 && bad "accepted CT 124" || ok "refused CT 124"
 run take && bad "accepted no target" || ok "refused no target"
 run restore && bad "accepted restore" || ok "refused restore, which gave GPU 2 back to CT 123"
+# A rebuilt CT 120 that mounts GPU 2.
 echo "lxc.mount.entry: /dev/dri/by-path/pci-${GPU2}-render dev/dri/renderD128 none bind,optional,create=file" >>"$T/lxc/120.conf"
 cp "$T/lxc/120.conf" "$T/lxc.before/120.conf"
-run take 126 && bad "took GPU 2 while CT 120 held it" || ok "refused while CT 120 holds GPU 2"
+run take 126 && bad "took GPU 2 while a rebuilt CT 120 held it" || ok "refused while a rebuilt CT 120 holds GPU 2"
 diff -r "$T/lxc.before" "$T/lxc" >/dev/null && diff -q "$T/wd.before" "$T/wd.env" >/dev/null \
   && ok "configs and map untouched" || bad "a refusal changed the host"
 grep -v "pci-${GPU2}-render" "$T/lxc/120.conf" >"$T/c.new"; cat "$T/c.new" >"$T/lxc/120.conf"
 echo 'dev3: /dev/dri/renderD129,gid=993,mode=0660' >>"$T/lxc/125.conf"
 run take 126 && bad "moved GPU 2 while CT 125 held GPU 1" || ok "refused a two-card setup"
 sed_out="$(grep -v '^dev3: ' "$T/lxc/125.conf")"; printf '%s\n' "$sed_out" >"$T/lxc/125.conf"
+rm -rf "$T"
+
+echo "=== 6. take 125 keeps a GPU 1 entry the map already has (a rebuilt CT 120) ==="
+new_host
+echo "GPU_SERVICE_MAP=${GPU1}=120:llamacpp" >"$T/wd.env"
+run take 125 || { bad "take 125 exited non-zero"; tail_log; }
+owns_alone 125 "${GPU1}=120:llamacpp"
 rm -rf "$T"
 
 echo
