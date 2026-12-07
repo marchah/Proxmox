@@ -4,7 +4,7 @@ This folder creates a small disposable LXC for running the local AI benchmark
 suite.
 
 The goal is repeatable results across Proxmox changes while keeping benchmark
-tooling out of the LLM runtime container (CT 120). The suite targets an
+tooling out of the model containers. The suite targets an
 OpenAI-compatible `/v1` endpoint, so it benchmarks either runtime engine
 (LM Studio or llama.cpp) without changes.
 
@@ -50,13 +50,14 @@ Useful overrides:
 
 ```bash
 VMID=200 LXC_HOSTNAME=bench-runner ./create-lxc-bench-runner.sh
-TARGET_LXC_VMID=120 ./create-lxc-bench-runner.sh
+TARGET_LXC_VMID=<ct> ./create-lxc-bench-runner.sh
 TARGET_BASE_URL=http://192.168.50.123:1234/v1 ./create-lxc-bench-runner.sh
 OPENAI_MODEL=served-model-id ./create-lxc-bench-runner.sh
 INSTALL_LM_EVAL=0 ./create-lxc-bench-runner.sh
 ```
 
-By default, the script tries to discover CT `120`'s IP and writes the target
+With `TARGET_LXC_VMID` set, the script discovers that container's IP; without it or
+`TARGET_BASE_URL`, it uses the placeholder `http://llm-runtime:1234/v1`. It writes the target
 OpenAI-compatible API URL to:
 
 ```text
@@ -91,8 +92,8 @@ The wrappers call the benchmark suite with these profiles:
 The runner only targets the LLM runtime's OpenAI-compatible endpoint (LM Studio
 or llama.cpp). Each profile runs `openai-direct` and `llama-benchy` by default;
 the `quality` profile also runs `lm-eval`. The `workloads` profile runs only the
-agent sessions and document ingestion, long-context workloads shaped like CT 120's
-traffic (see `BENCHMARKS.md`); its `coding` preset needs 128k slots.
+agent sessions and document ingestion, long-context workloads shaped like the traffic
+CT 120 served (see `BENCHMARKS.md`); its `coding` preset needs 128k slots.
 
 For advanced overrides:
 
@@ -117,18 +118,17 @@ Each writes `curve.md`/`curve.json`; the concurrency sweep flags the saturation 
 
 The suite already records GPU util/VRAM/clocks/temps from inside the LXC (see
 Metrics Scope below), so the context sweep is the main host-side tool — it reloads
-the model at each context length, which the in-LXC suite can't do. CT 120 runs
-llama.cpp, so it reloads via the container's `llamacpp-reload` helper (restart,
-waits for `/health`).
+the model at each context length, which the in-LXC suite can't do. It reloads through
+the container's helper (restart, waits for `/health`). `GPU_VMID` is required; the model,
+helper and restore defaults are CT 120's, as its provisioner builds it (`llamacpp-reload`).
 
 ```bash
 # Sweep context length and correlate VRAM with TTFT/latency/throughput
-CONTEXTS="4096 16384 32768 65536" ./host/run-context-sweep.sh                 # on CT 120 (llama.cpp)
-# Another container: set GPU_VMID, MODEL_KEY, RELOAD_HELPER and the RESTORE_* values
-# (BENCHMARKS.md)
+GPU_VMID=<ct> CONTEXTS="4096 16384 32768 65536" ./host/run-context-sweep.sh
+# Another model: also set MODEL_KEY, RELOAD_HELPER and the RESTORE_* values (BENCHMARKS.md)
 # Optional (redundant with the suite's own telemetry): sample a container's GPU
 # around any command — handy for non-benchmark commands
-./host/run-with-host-telemetry.sh pct exec 200 -- bash -lc 'llm-bench-baseline'
+GPU_VMID=<ct> ./host/run-with-host-telemetry.sh pct exec 200 -- bash -lc 'llm-bench-baseline'
 ```
 
 See `BENCHMARKS.md` for details.

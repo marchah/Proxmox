@@ -61,7 +61,7 @@ When a run is launched through the Ansible batch (or wrapped manually with
 `host/run-with-target-telemetry.sh`), the run folder also gets:
 
 - `target-telemetry.jsonl` - the same sampler run **inside the model container
-  (CT 120)**, so its CPU/RAM/process fields reflect the model server itself
+  (`GPU_VMID`)**, so its CPU/RAM/process fields reflect the model server itself
   (LM Studio or `llama-server`). This is the
   authoritative source for "was the server CPU/RAM-bound?". After merging it, the
   wrapper regenerates the run's `REPORT.md` (a "Model Server Telemetry" section)
@@ -219,7 +219,7 @@ Older runs do not compare with later ones; their openai manifest tells which:
 
 ## Agent Sessions And Document Ingestion
 
-The regression items send prompts of a few hundred tokens. CT 120's real work is long: of
+The regression items send prompts of a few hundred tokens. CT 120's real work was long: of
 its 3,642 requests from MTP going live on 2026-09-22 to 2026-10-02, 83% reused a cached
 prefix (median 32k tokens), and requests that prefilled 8k+ new tokens were 5% of requests
 but 43% of all prefill. Two workloads measure that work. The `workloads` profile runs them, and
@@ -241,7 +241,7 @@ only the new message. A session ends once its prompt reaches the preset's depth.
 session opens with its own id, so no session or repetition reuses another's cache, in a
 slot or in llama-server's host-memory prompt cache. Decoding is greedy. Before sending
 anything, the script reads `/props` and refuses (exit 2) a slot layout that cannot hold its
-sessions: `coding` needs 128k slots, which CT 120 has at 262144 with `--parallel 2`.
+sessions: `coding` needs 128k slots, which CT 120's settings give: 262144 with `--parallel 2`.
 `--depth N` (`BENCHMARK_AGENT_DEPTH`) stops every session at N tokens, for servers with
 smaller slots; when a preset does not fit, the refusal names the largest depth that does.
 Band rates still compare where depths overlap; session times do not.
@@ -308,15 +308,19 @@ A CT 200 provisioned before `llm-bench-workloads` existed runs the same with
 
 From the Mac, `make bench` runs the regression items (baseline, both sweeps, soak), then
 reloads the server at its operational slot layout for the workloads. `GPU` picks the card,
-through the container that serves it:
+through the container that serves it. The playbook keeps GPU 1's configuration, CT 120 as
+its provisioner builds it:
 
 | `GPU` | Container | Model | Regression slots | Workload slots | Agent depth | Results |
 | --- | --- | --- | --- | --- | --- | --- |
 | `1` (default) | CT 120 | Qwen3.6-35B-A3B | 4 × 64k | 2 × 128k | Each preset's | `pro-v620/results/llamacpp/` |
 
-`GPU=2` stops with an error before touching anything: GPU 2 has no llama.cpp target since
-CT 123, which served Qwen3.8-Flash-Next there, was removed on 2026-12-03. CT 125 serves
-another engine and model on that card, whose results would not compare with this batch's.
+Both GPUs stop with an error before touching anything. CT 120 was removed on 2026-12-07,
+and GPU 1 has no workload; once CT 120 is rebuilt or restored, removing GPU 1 from
+`retired_gpus` in `ansible/benchmark.yml` runs the batch on it again. GPU 2 has no llama.cpp
+target since CT 123, which served Qwen3.8-Flash-Next there, was removed on 2026-12-03.
+CT 125 serves another engine and model on that card, whose results would not compare with
+this batch's.
 `MODEL` runs a model that is not deployed in the GPU's container, for a usage test; the
 `models` map in `ansible/benchmark.yml` holds its unit, helper and slot layout. It has no
 entry: `MODEL=glm53f`, GLM-5.3-Flash in CT 123, stops with an error too.
@@ -326,7 +330,7 @@ has its reload helper, and stops otherwise.
 
 | Command | Runs |
 | --- | --- |
-| `make bench` | GPU 1: regression items, agent sessions, document ingestion |
+| `make bench` | GPU 1 (a rebuilt CT 120): regression items, agent sessions, document ingestion |
 | `make bench SUITE=short` | Regression items only |
 | `make bench SUITE=workloads` | Agent sessions and document ingestion only |
 | `make bench INGEST=false` | Regression items and agent sessions |
@@ -336,11 +340,6 @@ With Flash-Next, GPU 2 was slow. On 2026-10-10 its model (b11505, `-ncmoe 37`, `
 head at n-max 3, q8_0 KV, one 64k slot, eight DIMMs) prefilled cold prompts of 8k to 48k
 tokens at 283–306 tok/s and decoded the notes at 17.5–19.9 tok/s, and the full batch ran
 for 2 h 40 min ([record](../pro-v620/qwen38-flash-next/runs/2026-10-10-prefill-slowdown.md)).
-
-On GPU 1, Hermes keeps using CT 120 during a run. Its requests slow the workloads and can
-take a session's slot (counted in `cache_misses`). Keep long runs clear of Hermes' scheduled
-jobs that call the model: a knowledge-base entry whose freshness check times out while CT 120
-is saturated or restarting is quarantined for 14 days.
 
 ## Optional llama-benchy Benchmark
 
@@ -416,15 +415,15 @@ A sweep only shows the *symptom* (latency/throughput). To capture the hardware
 
 The bench-runner LXC cannot see the GPU. These two scripts run **on the Proxmox
 host** (from a repo checkout, not inside the LXC) and coordinate the GPU
-container (CT 120) with the bench-runner (CT 200).
+container (`GPU_VMID`, required) with the bench-runner (CT 200).
 
 Sample the GPU container (utilization, VRAM, core clock, temps) while any
 benchmark runs, then summarize the peaks:
 
 ```bash
-./host/run-with-host-telemetry.sh pct exec 200 -- bash -lc 'llm-bench-baseline'
+GPU_VMID=<ct> ./host/run-with-host-telemetry.sh pct exec 200 -- bash -lc 'llm-bench-baseline'
 # or wrap a sweep:
-./host/run-with-host-telemetry.sh pct exec 200 -- bash -lc 'llm-bench-sweep concurrency'
+GPU_VMID=<ct> ./host/run-with-host-telemetry.sh pct exec 200 -- bash -lc 'llm-bench-sweep concurrency'
 ```
 
 It prints whether the GPU saturated (util %), how close VRAM got to full, and
@@ -434,11 +433,11 @@ throttling). `summarize-telemetry.py` does the same for any saved
 
 To capture the model server's **CPU/RAM/process** load (the part the in-LXC
 sampler gets wrong, because it sees only the bench-runner client), wrap a run
-with `run-with-target-telemetry.sh` instead. It samples CT 120 from the host and
+with `run-with-target-telemetry.sh` instead. It samples `GPU_VMID` from the host and
 merges a `target-telemetry.jsonl` into each new `/results/<run-id>/`:
 
 ```bash
-GPU_VMID=120 BENCH_VMID=200 \
+GPU_VMID=<ct> BENCH_VMID=200 \
   ./host/run-with-target-telemetry.sh -- pct exec 200 -- bash -lc 'llm-bench-baseline'
 ```
 
@@ -446,18 +445,20 @@ The Ansible batch (`make bench`) wraps every benchmark with this automatically.
 
 Context-length / VRAM sweep — reload the model at each context length and
 measure VRAM, TTFT, latency, and throughput per step (context/KV cache is
-usually the dominant VRAM bottleneck). CT 120 runs llama.cpp, so it reloads via
-the container's `llamacpp-reload` helper:
+usually the dominant VRAM bottleneck). It reloads through the container's helper; its
+model, helper and restore defaults are CT 120's, as its provisioner builds it
+(`qwen3.6-35b-a3b`, `llamacpp-reload`, 262144 context in 2 slots):
 
 ```bash
-CONTEXTS="4096 16384 32768 65536" ./host/run-context-sweep.sh
+GPU_VMID=<ct> CONTEXTS="4096 16384 32768 65536" ./host/run-context-sweep.sh
 ```
 
 It writes `context-sweep.md` correlating context length with peak VRAM and GPU
 utilization (from host telemetry), TTFT/latency/throughput (from the client) and
 the hottest DIMM with its estimated capped time (from the BMC, which
 `run-with-host-telemetry.sh` samples too).
-For another container, pass its container, model and helper. CT 123's, retired with it, were:
+For another model, pass its model, helper and restore values too. CT 123's, retired with it,
+were:
 
 ```bash
 GPU_VMID=123 MODEL_KEY=qwen3.8-flash-next RESTORE_CONTEXT=65536 RESTORE_PARALLEL=1 \

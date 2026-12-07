@@ -8,7 +8,8 @@ Use component READMEs for deployment commands, defaults, and measurements.
 
 - [README.md](README.md): the hardware, what each GPU serves with headline measurements,
   the component guides, guest inventory and VMID allocation.
-- [pro-v620/](pro-v620/README.md): CT 120, GPU passthrough and Qwen3.6 serving.
+- [pro-v620/](pro-v620/README.md): GPU passthrough, and CT 120's Qwen3.6 serving, removed on
+  2026-12-07: its settings and measurements, the provisioner and the backup to rebuild it.
 - [qwen38-flash-next/](pro-v620/qwen38-flash-next/README.md): Qwen3.8-Flash-Next, retired
   with CT 123 on 2026-12-03. Its placement measurements and test records, and the placement
   sweep, thermal guard and VRAM residency tools.
@@ -67,7 +68,7 @@ The ROMED8-2T has two V620s on CPU-direct Gen4 x16 slots:
 
 | PCI address | Workload | Blower |
 | --- | --- | --- |
-| `0000:03:00.0` | CT 120 `llamacpp` | FAN5 |
+| `0000:03:00.0` | None since CT 120's removal on 2026-12-07 | FAN5 |
 | `0000:83:00.0` | CT 125 `strata-deepseek` since 2026-10-31; CT 126 or CT 127 for A/B runs, after `ds41-host.sh take 126` or `take 127` | FAN4 |
 
 - The two cards are not interchangeable for measurements: compare a result only with
@@ -82,11 +83,12 @@ The ROMED8-2T has two V620s on CPU-direct Gen4 x16 slots:
   CT 126 or CT 127, releases the other two, and changes passthrough, `onboot` and the
   watchdog service map together. `ct120-cutover.sh`, `strata/use-engine.sh` and
   `glm53-flash/ct123-test-host.sh` moved cards to and from CT 123 and are retired with it.
-- CT 120's llama-server uses `--reasoning off --reasoning-format auto`. The first disables
-  thinking; the second removes empty think tags from response content. Revalidate
-  response content and tool calls when changing these flags or the KV cache type.
-- CT 120 runs its model's MTP head (`--spec-type draft-mtp --spec-draft-n-max 3`) with
-  q8_0 KV. Keep q8_0: at 262k, f16 KV spills ~2 GiB to GTT and decodes slower than no
+- A rebuilt CT 120 (`pro-v620/README.md`) runs llama-server with `--reasoning off
+  --reasoning-format auto`. The first disables thinking; the second removes empty think
+  tags from response content. Revalidate response content and tool calls when changing
+  these flags or the KV cache type.
+- A rebuilt CT 120 runs its model's MTP head (`--spec-type draft-mtp --spec-draft-n-max 3`)
+  with q8_0 KV. Keep q8_0: at 262k, f16 KV spills ~2 GiB to GTT and decodes slower than no
   speculation. Measure a spec change at two concurrent streams too, not just one; see
   `pro-v620/spec-ab/`.
 - llama.cpp's `--load-mode dio` pins the CPU experts as GTT (about 57 GiB for Flash-Next
@@ -104,7 +106,8 @@ The ROMED8-2T has two V620s on CPU-direct Gen4 x16 slots:
   prompts past about 65k tokens need it; it applies after a host reboot.
 - [gpu-thermal-watchdog/](pro-v620/gpu-thermal-watchdog/README.md) stops the mapped
   service at 102 °C junction / 101 °C memory and leaves it stopped. A trip warrants
-  checking cooling before restarting. Keep its map aligned with the owning units.
+  checking cooling before restarting. Keep its map aligned with the owning units. GPU 1
+  has no workload and no map entry, so an over-temp GPU 1 stops every mapped workload.
 - The watchdog cannot stop a manually launched benchmark. Use an independent
   thermal guard. The B550 harness in `gpu-ab-bench/` and `fan-control/` target the
   retired board; use the ROMED8-2T guard in `qwen38-flash-next/` for current sweeps.
@@ -129,10 +132,11 @@ The ROMED8-2T has two V620s on CPU-direct Gen4 x16 slots:
 - The in-container suite layers local model config, profile defaults and process
   env overrides, checks `/v1/models`, runs enabled targets, then writes JSON/JSONL
   results and `REPORT.md`/`SLO.md`. See `bench-runner/BENCHMARKS.md` for schemas.
-- `make bench` benchmarks GPU 1 through CT 120. `GPU=2` (and `MODEL=glm53f`) stops with
-  an error: GPU 2 has no llama.cpp target since CT 123's removal. The batch ends with the
-  agent-session and document-ingestion workloads, run at the server's operational slots on
-  real repository text; `SUITE=short` runs only the regression items, `SUITE=workloads`
-  only the workloads. See `bench-runner/BENCHMARKS.md`.
+- `make bench` has no target: `GPU=1` stops with an error since CT 120's removal on
+  2026-12-07, and `GPU=2` (and `MODEL=glm53f`) since CT 123's. A rebuilt CT 120 is
+  benchmarked again once GPU 1 leaves `retired_gpus` in `ansible/benchmark.yml`. The batch
+  ends with the agent-session and document-ingestion workloads, run at the server's
+  operational slots on real repository text; `SUITE=short` runs only the regression items,
+  `SUITE=workloads` only the workloads. See `bench-runner/BENCHMARKS.md`.
 - Wrappers in `/usr/local/bin` need a login shell through `pct exec`:
   `pct exec 200 -- bash -lc 'llm-bench-baseline'`.

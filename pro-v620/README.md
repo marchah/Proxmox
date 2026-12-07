@@ -1,12 +1,16 @@
 # Radeon Pro V620
 
 The ROMED8-2T host has two Radeon Pro V620s (Navi 21 / gfx1030, 32 GB each),
-both on CPU-direct Gen4 x16 slots. Deployment since 2026-10-31:
+both on CPU-direct Gen4 x16 slots. Deployment since 2026-12-07:
 
 | PCI address | Container | Runtime |
 | --- | --- | --- |
-| `0000:03:00.0` | CT 120 `llamacpp` | Qwen3.6-35B-A3B, `llamacpp.service`, API `:1234` |
+| `0000:03:00.0` | None | No workload |
 | `0000:83:00.0` | CT 125 `ds41-strata` | [DeepSeek-V4.1-Flash](ds41/README.md), `strata-deepseek.service`, API `:1234` |
+
+CT 120 `llamacpp` served Qwen3.6-35B-A3B on `0000:03:00.0` until it was removed on
+2026-12-07. [CT 120](#ct-120-provisioning) below records its settings and measurements, and
+how to rebuild or restore it.
 
 CT 126 `ds41-llama` and CT 127 `ds41-maya` take `0000:83:00.0` only for A/B runs
 (`ds41/ds41-host.sh take 126` or `take 127`) and are stopped otherwise. CT 123 `gpu2`
@@ -23,6 +27,21 @@ The
 The [B550 fan controller](fan-control/README.md) targets the prior motherboard.
 
 ## CT 120 provisioning
+
+> **Removed 2026-12-07.** CT 120 was destroyed with its root disk; its Qwen3.6 GGUFs stay in
+> the [model store](../README.md#host-storage). This section and the CT 120 sections after
+> it record its settings, measurements and procedures, which apply to a rebuilt CT 120.
+> The provisioner below rebuilds it. The vzdump backup of 2026-12-06 restores it instead:
+>
+> ```bash
+> pct restore 120 Synology-Backup:backup/vzdump-lxc-120-2026_12_06-01_00_18.tar.zst
+> ```
+>
+> A restored container keeps the DRM node names it was provisioned with: check them first
+> ([Recovering after a DRM renumber](#recovering-after-a-drm-renumber)). After either, add
+> `0000:03:00.0=120:llamacpp` to the [thermal watchdog](gpu-thermal-watchdog/README.md)'s
+> `GPU_SERVICE_MAP`, and remove GPU 1 from `retired_gpus` in `ansible/benchmark.yml` so
+> `make bench` runs on it again.
 
 `create-lxc-llamacpp-qwen3.6-35b-a3b.sh` creates a privileged Ubuntu 24.04 LXC
 with a pinned llama.cpp Vulkan release and a checksum-verified model.
@@ -97,8 +116,7 @@ context and parallelism.
 
 `--cache-ram 0` disables the prompt cache after corrupted cached state caused
 repeated garbage output on b10152. Revalidate cached follow-up requests before
-re-enabling it. Hermes' custom provider uses this endpoint and inherits its
-server settings.
+re-enabling it.
 
 ## Operate and verify
 
@@ -138,11 +156,11 @@ the container if they changed ([ds41](ds41/README.md#gpu-2-ds41-hostsh)).
 
 ## Benchmarks
 
-Run endpoint benchmarks from the repo root with `make bench`; see
-[Ansible](../ansible/README.md) for runtime/context defaults. Results land in
-`pro-v620/results/llamacpp/parallel-<n>/`.
+`make bench` benchmarked CT 120 from the repo root and stops with an error until CT 120 is
+rebuilt; see [Ansible](../ansible/README.md) for runtime/context defaults. Its results are
+in the gitignored `pro-v620/results/llamacpp/parallel-<n>/`.
 
-Current serving numbers are from the 2026-09-22 A/B in [spec-ab/](spec-ab/README.md):
+CT 120's serving numbers are from the 2026-09-22 A/B in [spec-ab/](spec-ab/README.md):
 b11018, the shipped flags (MTP head, q8_0 KV, 262k context, two slots), −100 mV,
 `schedutil`, 512 output tokens, medians of 3 interleaved repetitions.
 
@@ -198,9 +216,9 @@ The llama.cpp comparison below ran ROCm 10.0 in a passthrough VM with AMD's
 - **ROCm prefills faster at depth:** the advantage grows with depth, reaching +23% and +18%
   at 32k.
 
-With CT 120's MTP speculative decoding, ROCm ties on its real traffic: deep-context
-prefill offsets slower decode. Vulkan stays because ROCm cannot fit the production ubatch
-in VRAM (no GTT overflow) and decodes 7–16% slower in chat and tool calls.
+With CT 120's MTP speculative decoding, ROCm tied on its real traffic: deep-context
+prefill offset slower decode. CT 120 stayed on Vulkan because ROCm could not fit its
+production ubatch in VRAM (no GTT overflow) and decoded 7–16% slower in chat and tool calls.
 
 A dense coder is the opposite case. Qwen3.8-27B Q4 with its MTP head, in one 128k slot,
 finishes a 126k-token coding-agent session 24% sooner on ROCm (12.8 vs 16.9 min).
