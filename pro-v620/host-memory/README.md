@@ -113,9 +113,9 @@ The values are named after the attribute, such as `CbsDfCmnDramNpsNPS4`, `CbsCmn
 
 ## DeepSeek decode and memory load
 
-CT 125's DeepSeek engine computes about half the experts of each token on the CPU, from a 277.7 GB copy in RAM.
-On 2026-12-01, with NPS1 and the engine as served, decode slowed by 11–16% while `membench-readbw.c` read about
-49 GB/s on cores 0–7, a third of what the host can read, and by 0.9–1.5% while `cpuspin.c` kept the same cores busy at
+On one card, as it served until 2026-12-07, CT 125's DeepSeek engine computed about half the experts of each token on
+the CPU, from a 277.7 GB copy in RAM. On 2026-12-01, with NPS1 and the engine as served then, decode slowed by 11–16%
+while `membench-readbw.c` read about 49 GB/s on cores 0–7, a third of what the host can read, and by 0.9–1.5% while `cpuspin.c` kept the same cores busy at
 the same package power without reading memory, though it cut the engine's cores' clock by 6.4%
 ([first run](../runs/2026-12-01-deepseek-decode-memory-load.md),
 [control](../runs/2026-12-01-deepseek-decode-load-clocks.md)). Its CPU lane responds to memory, not to its clock.

@@ -24,18 +24,17 @@ V620s ([fan-control/](pro-v620/fan-control/README.md), [gpu-ab-bench/](pro-v620/
 
 | Card | Container | Model | Engine |
 | --- | --- | --- | --- |
-| GPU 1, `0000:03:00.0` | None, since 2026-12-07 | None | None |
-| GPU 2, `0000:83:00.0` | CT 125 `ds41-strata`, since 2026-10-31 | DeepSeek-V4.1-Flash-1017, Unsloth UD-Q4_K_XL with the DSpark drafter | Strata's `strata-dsv41` on ROCm 10.2, 256K context ([ds41/](pro-v620/ds41/README.md)) |
+| GPU 1 `0000:03:00.0`, GPU 2 `0000:83:00.0` | CT 125 `ds41-strata`: GPU 2 since 2026-10-31, both cards since 2026-12-07 | DeepSeek-V4.1-Flash-1017, Unsloth UD-Q4_K_XL with the DSpark drafter | Strata's `strata-dsv41` on ROCm 10.2, one tensor-parallel group over the two cards, 256K context ([ds41/](pro-v620/ds41/README.md)) |
 
 GPU 1 served Qwen3.6-35B-A3B (35B total, 3B active), Unsloth UD-Q5_K_XL with its MTP head,
 from CT 120 `llamacpp` until CT 120 was removed on 2026-12-07: llama.cpp on Vulkan (RADV),
 262k context in two slots. [pro-v620/](pro-v620/README.md) records its settings and how to
 rebuild or restore it.
 
-CT 126 `ds41-llama` (llama.cpp) and CT 127 `ds41-maya` (Project Maya) take GPU 2 only for
-A/B runs and are stopped otherwise. From 2026-09-18 to 2026-10-31 GPU 2 served
-Qwen3.8-Flash-Next (180B total, 6B active) from CT 123, with part of the experts in system
-RAM. That setup is retired: CT 123 was removed on 2026-12-03
+CT 126 `ds41-llama` (llama.cpp) and CT 127 `ds41-maya` (Project Maya) take GPU 2 alone, only
+for A/B runs, and are stopped otherwise; GPU 1 is idle meanwhile. From 2026-09-18 to
+2026-10-31 GPU 2 served Qwen3.8-Flash-Next (180B total, 6B active) from CT 123, with part of
+the experts in system RAM. That setup is retired: CT 123 was removed on 2026-12-03
 ([qwen38-flash-next/](pro-v620/qwen38-flash-next/README.md)).
 
 ### GPU 1: Qwen3.6-35B-A3B, until 2026-12-07
@@ -56,10 +55,13 @@ governor. 512 output tokens, medians of 3 interleaved repetitions
 The cards now run at stock voltage ([below](#findings)). CT 120 ran b12774 (llama.cpp v1.1.0)
 when it was removed.
 
-### GPU 2
+### DeepSeek-V4.1-Flash
 
 DeepSeek-V4.1-Flash's measurements live with the gfx1030 build of Strata's engine, in
-[marchah/strata-v620](https://github.com/marchah/strata-v620) (private).
+[marchah/strata-v620](https://github.com/marchah/strata-v620) (private). The check of the
+two-card deployment is in [ds41/](pro-v620/ds41/README.md#serving-on-two-gpus).
+
+### GPU 2: Qwen3.8-Flash-Next, until 2026-10-31
 
 Qwen3.8-Flash-Next, now retired, on GPU 2, 2026-10-16: Strata v0.1.44.1 decoded 49.2 t/s
 and read a 23k-token prompt at 1,008 t/s, against 18.2 and 340 for CT 123's llama.cpp
@@ -121,7 +123,7 @@ stream and about 80 t/s total at four concurrent streams. LM Studio on the same 
 | [qwen38-flash-next/](pro-v620/qwen38-flash-next/README.md) | Qwen3.8-Flash-Next, retired with CT 123 on 2026-12-03: its CPU/GPU placement measurements, and the sweep tools and thermal guard |
 | [host-memory/](pro-v620/host-memory/README.md) | The host's memory bandwidth, the BIOS settings that act on it, and the DIMM thermal throttle |
 | [strata/](pro-v620/strata/README.md) | The Strata engine on HIP (ROCm 10.0) for Flash-Next in CT 123, retired on 2026-12-03, and its sweep tools |
-| [ds41/](pro-v620/ds41/README.md) | CT 125-127: DeepSeek-V4.1-Flash on Strata's engine, llama.cpp and Project Maya, and moving GPU 2 between containers |
+| [ds41/](pro-v620/ds41/README.md) | CT 125-127: DeepSeek-V4.1-Flash on Strata's engine, llama.cpp and Project Maya, and moving the cards between containers |
 | [glm53-flash/](pro-v620/glm53-flash/README.md), [maya/](pro-v620/maya/README.md), [mimo-v26-pro/](pro-v620/mimo-v26-pro/README.md) | GLM-5.3-Flash and MiMo-V2.6-Pro-RL: tested, not deployed |
 | [spec-ab/](pro-v620/spec-ab/README.md) | Speculative decoding on CT 120, before its removal: MTP, draft length, DFlash |
 | [rocm-ab/](pro-v620/rocm-ab/README.md) | Vulkan against ROCm in a passthrough VM |
@@ -135,9 +137,9 @@ stream and about 80 t/s total at four concurrent streams. LM Studio on the same 
 
 | ID | Name | Service | Guide |
 | --- | --- | --- | --- |
-| CT 125 | `ds41-strata` | DeepSeek-V4.1-Flash on upstream Strata's engine (`strata-dsv41`), API `:1234` | [ds41/](pro-v620/ds41/README.md) |
-| CT 126 | `ds41-llama` | DeepSeek-V4.1-Flash on llama.cpp, the comparison engine; started only for a run | [ds41/](pro-v620/ds41/README.md) |
-| CT 127 | `ds41-maya` | DeepSeek-V4.1-Flash on Project Maya's engine (`maya-ds4`), the comparison engine; started only for a run | [ds41/](pro-v620/ds41/README.md) |
+| CT 125 | `ds41-strata` | DeepSeek-V4.1-Flash on upstream Strata's engine (`strata-dsv41`) on both GPUs, API `:1234` | [ds41/](pro-v620/ds41/README.md) |
+| CT 126 | `ds41-llama` | DeepSeek-V4.1-Flash on llama.cpp, the comparison engine; started only for a run, on GPU 2 | [ds41/](pro-v620/ds41/README.md) |
+| CT 127 | `ds41-maya` | DeepSeek-V4.1-Flash on Project Maya's engine (`maya-ds4`), the comparison engine; started only for a run, on GPU 2 | [ds41/](pro-v620/ds41/README.md) |
 | CT 200 | `bench-runner` | Disposable OpenAI-compatible endpoint benchmarks | [bench-runner/](bench-runner/README.md) |
 
 | VMID range | Purpose |

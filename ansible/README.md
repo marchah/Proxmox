@@ -1,10 +1,10 @@
 # Ansible: one-command benchmark batch
 
 Drives the LLM-runtime benchmark batch on the Proxmox host from this machine.
-`gpu` picks the V620 to benchmark through the container that serves it, and neither card
-has one now. `gpu=1`, the default, stops with an error: its target, CT 120 (Qwen3.6-35B-A3B
+`gpu` picks the V620 to benchmark through the llama.cpp container that serves it, and neither
+card has one now. `gpu=1`, the default, stops with an error: its target, CT 120 (Qwen3.6-35B-A3B
 on llama.cpp), was removed on 2026-12-07. `gpu=2` stops too: its llama.cpp target, CT 123,
-was removed on 2026-12-03, and CT 125 serves another engine and model on that card. The
+was removed on 2026-12-03. CT 125 serves another engine and model on both cards. The
 `gpus` map in `benchmark.yml` keeps GPU 1's entry, CT 120 as its provisioner builds it: model,
 context, slot counts, reload helper and results folder. After a rebuild or a restore
 ([pro-v620/](../pro-v620/README.md#ct-120-provisioning)), remove `"1"` from `retired_gpus` to

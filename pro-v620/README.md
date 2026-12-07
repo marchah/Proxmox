@@ -5,15 +5,18 @@ both on CPU-direct Gen4 x16 slots. Deployment since 2026-12-07:
 
 | PCI address | Container | Runtime |
 | --- | --- | --- |
-| `0000:03:00.0` | None | No workload |
-| `0000:83:00.0` | CT 125 `ds41-strata` | [DeepSeek-V4.1-Flash](ds41/README.md), `strata-deepseek.service`, API `:1234` |
+| `0000:03:00.0` | CT 125 `ds41-strata` | [DeepSeek-V4.1-Flash](ds41/README.md) on both cards, `strata-deepseek.service`, API `:1234` |
+| `0000:83:00.0` | CT 125 `ds41-strata` | the same |
 
-CT 120 `llamacpp` served Qwen3.6-35B-A3B on `0000:03:00.0` until it was removed on
-2026-12-07. [CT 120](#ct-120-provisioning) below records its settings and measurements, and
-how to rebuild or restore it.
+CT 125 has held `0000:83:00.0` since 2026-10-31 and `0000:03:00.0` as well since 2026-12-07
+([serving on two GPUs](ds41/README.md#serving-on-two-gpus)). CT 120 `llamacpp` served
+Qwen3.6-35B-A3B on `0000:03:00.0` until it was removed on 2026-12-07.
+[CT 120](#ct-120-provisioning) below records its settings and measurements, and how to
+rebuild or restore it.
 
-CT 126 `ds41-llama` and CT 127 `ds41-maya` take `0000:83:00.0` only for A/B runs
-(`ds41/ds41-host.sh take 126` or `take 127`) and are stopped otherwise. CT 123 `gpu2`
+CT 126 `ds41-llama` and CT 127 `ds41-maya` take `0000:83:00.0` alone, only for A/B runs
+(`ds41/ds41-host.sh take 126` or `take 127`), and are stopped otherwise; `0000:03:00.0` is
+idle meanwhile, and `take 125` gives CT 125 both cards back. CT 123 `gpu2`
 served [Qwen3.8-Flash-Next](qwen38-flash-next/README.md) on that card from 2026-09-18 to
 2026-10-31; that setup is retired, and CT 123 was removed on 2026-12-03.
 
@@ -37,7 +40,9 @@ The [B550 fan controller](fan-control/README.md) targets the prior motherboard.
 > pct restore 120 Synology-Backup:backup/vzdump-lxc-120-2026_12_06-01_00_18.tar.zst
 > ```
 >
-> A restored container keeps the DRM node names it was provisioned with: check them first
+> CT 125 holds `0000:03:00.0` since 2026-12-07: first put it on GPU 2 alone
+> ([ds41](ds41/README.md#the-cards-ds41-hostsh)). A restored container keeps the DRM node
+> names it was provisioned with: check them first
 > ([Recovering after a DRM renumber](#recovering-after-a-drm-renumber)). After either, add
 > `0000:03:00.0=120:llamacpp` to the [thermal watchdog](gpu-thermal-watchdog/README.md)'s
 > `GPU_SERVICE_MAP`, and remove GPU 1 from `retired_gpus` in `ansible/benchmark.yml` so
@@ -150,9 +155,9 @@ pct stop 120 && pct start 120
 pct exec 120 -- /usr/local/bin/llamacpp-wait-health   # blocks until serving (guard passes)
 ```
 
-The containers on `0000:83:00.0` take the card through device entries that
+The DeepSeek containers take their cards through device entries that
 `ds41/ds41-host.sh take <ct>` writes from the by-path links each time it runs, restarting
-the container if they changed ([ds41](ds41/README.md#gpu-2-ds41-hostsh)).
+the container if they changed ([ds41](ds41/README.md#the-cards-ds41-hostsh)).
 
 ## Benchmarks
 
