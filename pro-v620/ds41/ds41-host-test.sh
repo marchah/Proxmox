@@ -3,7 +3,7 @@
 #
 # Drives the real script against a mocked `pct`/`systemctl` and checks, after each step and
 # after a simulated reboot, that one DeepSeek container at most holds the cards: both for
-# CT 125, GPU 2 alone for CT 126 and CT 127, with GPU 1's DRM nodes denied. It also checks
+# CT 125 and CT 128, GPU 2 alone for CT 126 and CT 127, with GPU 1's DRM nodes denied. It also checks
 # that only the card holder starts at boot, that the watchdog map names the holder on each
 # card it holds and nothing on an idle GPU 1, that `take 125` on the live two-card setup
 # changes nothing, and that nothing acts on CT 120 or CT 123, which were removed on
@@ -23,9 +23,10 @@ new_host() {
   T="$(cd "$(mktemp -d)" && pwd -P)"; export T
   mkdir -p "$T/lxc" "$T/bin" "$T/state" "$T/dri"
   printf 'memory: 8192\nonboot: 1\n' >"$T/lxc/121.conf"
-  for ct in 125 126 127; do printf 'memory: 65536\nonboot: 0\n' >"$T/lxc/$ct.conf"; done
+  for ct in 125 126 127 128; do printf 'memory: 65536\nonboot: 0\n' >"$T/lxc/$ct.conf"; done
   echo running >"$T/status.121"
   echo running >"$T/status.125"; echo stopped >"$T/status.126"; echo stopped >"$T/status.127"
+  echo stopped >"$T/status.128"
   # No container holds a card yet, so the map is empty.
   echo "GPU_SERVICE_MAP=" >"$T/wd.env"
   echo 'MemTotal:       528014336 kB' >"$T/meminfo"   # 515,639 MiB, as pve
@@ -129,13 +130,13 @@ devs() { grep -E '^dev[0-9]+: ' "$T/lxc/$1.conf"; }  # <ct>
 denies() { grep '^lxc.cgroup2.devices.deny: c 226:' "$T/lxc/$1.conf"; }  # <ct>
 holders() {  # <render node>: the DeepSeek containers whose config passes it through
   local ct
-  for ct in 125 126 127; do
+  for ct in 125 126 127 128; do
     grep -qE "^dev[0-9]+: /dev/dri/$1," "$T/lxc/$ct.conf" && printf '%s ' "$ct"
   done
 }
-autostart() {  # the containers among CT 125-127 that start at boot
+autostart() {  # the containers among CT 125-128 that start at boot
   local ct
-  for ct in 125 126 127; do [ "$(onboot "$ct")" = 1 ] && printf '%s ' "$ct"; done
+  for ct in 125 126 127 128; do [ "$(onboot "$ct")" = 1 ] && printf '%s ' "$ct"; done
 }
 # The entries of a one-card container, and of a two-card one: GPU 2's nodes, then GPU 1's.
 one_card_devs() {
@@ -160,12 +161,12 @@ owns() {  # <ct> [GPU 1 map entry]: <ct> alone holds its cards, alone autostarts
   if grep -qE '(^| )12[03]( |$)' "$T/pct.log"; then bad "pct was run on CT 120 or CT 123"; else ok "nothing acts on CT 120 or CT 123"; fi
   if [ "$(holders renderD128)" = "$ct " ]; then ok "only CT $ct holds GPU 2"; else bad "GPU 2 holders: $(holders renderD128)"; fi
   if [ "$(autostart)" = "$ct " ]; then ok "only CT $ct starts at boot"; else bad "autostart: $(autostart)"; fi
-  if [ "$ct" = 125 ]; then
-    if [ "$(holders renderD129)" = "125 " ]; then ok "only CT 125 holds GPU 1"; else bad "GPU 1 holders: $(holders renderD129)"; fi
-    if [ "$(devs 125)" = "$(two_card_devs)" ]; then ok "CT 125: /dev/kfd, then GPU 2's and GPU 1's nodes at their real names"
-    else bad "CT 125 entries: $(devs 125 | paste -sd' ' -)"; fi
-    if [ -z "$(denies 125)" ]; then ok "CT 125 has no deny rules"; else bad "CT 125 denies: $(denies 125 | paste -sd' ' -)"; fi
-    if [ "$(map)" = "${GPU1}=125:@container,${GPU2}=125:@container" ]; then ok "watchdog: both cards -> CT 125"
+  if [ "$ct" = 125 ] || [ "$ct" = 128 ]; then   # (the two-card containers)
+    if [ "$(holders renderD129)" = "$ct " ]; then ok "only CT $ct holds GPU 1"; else bad "GPU 1 holders: $(holders renderD129)"; fi
+    if [ "$(devs "$ct")" = "$(two_card_devs)" ]; then ok "CT $ct: /dev/kfd, then GPU 2's and GPU 1's nodes at their real names"
+    else bad "CT $ct entries: $(devs "$ct" | paste -sd' ' -)"; fi
+    if [ -z "$(denies "$ct")" ]; then ok "CT $ct has no deny rules"; else bad "CT $ct denies: $(denies "$ct" | paste -sd' ' -)"; fi
+    if [ "$(map)" = "${GPU1}=${ct}:@container,${GPU2}=${ct}:@container" ]; then ok "watchdog: both cards -> CT $ct"
     else bad "map is $(map)"; fi
   else
     if [ -z "$(holders renderD129)" ]; then ok "nothing holds GPU 1"; else bad "GPU 1 holders: $(holders renderD129)"; fi
@@ -176,7 +177,7 @@ owns() {  # <ct> [GPU 1 map entry]: <ct> alone holds its cards, alone autostarts
     if [ "$(map)" = "${gpu1:+${gpu1},}${GPU2}=${ct}:@container" ]; then ok "watchdog: GPU 2 -> CT $ct, GPU 1 ${gpu1:-unmapped}"
     else bad "map is $(map)"; fi
   fi
-  for other in 125 126 127; do
+  for other in 125 126 127 128; do
     [ "$other" = "$ct" ] && continue
     if [ "$(cat "$T/status.$other")/$(memory "$other")" = stopped/65536 ] && [ -z "$(devs "$other")" ] \
       && [ -z "$(denies "$other")" ]; then
@@ -215,11 +216,11 @@ running 126
 memory_is 126
 
 echo "=== 3. simulated host reboot: only the owner comes back ==="
-for ct in 125 126 127; do
+for ct in 125 126 127 128; do
   echo stopped >"$T/status.$ct"
   [ "$(onboot "$ct")" = 1 ] && echo running >"$T/status.$ct"
 done
-up=""; for ct in 125 126 127; do [ "$(cat "$T/status.$ct")" = running ] && up+="$ct "; done
+up=""; for ct in 125 126 127 128; do [ "$(cat "$T/status.$ct")" = running ] && up+="$ct "; done
 if [ "$up" = "126 " ]; then ok "only CT 126 runs after the reboot"; else bad "running after reboot: $up"; fi
 
 echo "=== 3b. take 127 moves GPU 2 from CT 126 ==="
@@ -228,7 +229,13 @@ owns 127
 running 127
 memory_is 127
 
-echo "=== 3c. take 125 ends the A/B run: both cards back to CT 125 ==="
+echo "=== 3c. take 128 from the one-card CT 127: both cards to CT 128 ==="
+if run take 128; then ok "take 128 succeeded: ROCm lists 2 GPUs"; else bad "take 128 exited non-zero"; tail_log; fi
+owns 128
+running 128
+memory_is 128
+
+echo "=== 3d. take 125 ends the A/B run: both cards from CT 128 back to CT 125 ==="
 if run take 125; then ok "take 125 succeeded"; else bad "take 125 exited non-zero"; tail_log; fi
 owns 125
 running 125
@@ -287,6 +294,7 @@ echo "=== 7. take fails when ROCm lists the wrong number of GPUs ==="
 new_host
 if MOCK_ROCM_GPUS=1 run take 125; then bad "take 125 accepted one GPU"; else ok "take 125 refused one GPU"; fi
 if MOCK_ROCM_GPUS=2 run take 126; then bad "take 126 accepted two GPUs"; else ok "take 126 refused two GPUs"; fi
+if MOCK_ROCM_GPUS=1 run take 128; then bad "take 128 accepted one GPU"; else ok "take 128 refused one GPU"; fi
 rm -rf "$T"
 
 echo "=== 8. refusals change nothing ==="

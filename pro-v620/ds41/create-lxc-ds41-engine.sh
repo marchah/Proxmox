@@ -11,6 +11,8 @@ case "${ENGINE}" in
   strata) DEFAULT_VMID=125; DEFAULT_HOSTNAME=ds41-strata; DEFAULT_FIREWALL=0; DEFAULT_KEYS_FROM=126 ;;
   llama) DEFAULT_VMID=126; DEFAULT_HOSTNAME=ds41-llama; DEFAULT_FIREWALL=1; DEFAULT_KEYS_FROM=125 ;;
   maya) DEFAULT_VMID=127; DEFAULT_HOSTNAME=ds41-maya; DEFAULT_FIREWALL=1; DEFAULT_KEYS_FROM=125 ;;
+  # CT 128: Project Maya on both cards (--tp 2), beside CT 127's one-card reference.
+  maya2) DEFAULT_VMID=128; DEFAULT_HOSTNAME=ds41-maya2; DEFAULT_FIREWALL=1; DEFAULT_KEYS_FROM=125 ;;
   *) DEFAULT_VMID=""; DEFAULT_HOSTNAME=""; DEFAULT_FIREWALL=1; DEFAULT_KEYS_FROM="" ;;
 esac
 VMID="${VMID:-${DEFAULT_VMID}}"
@@ -23,7 +25,7 @@ TEMPLATE="${TEMPLATE:-}"
 ROOT_STORAGE="${ROOT_STORAGE:-local-lvm}"
 # ROCm is about 8 GB; one engine's builds and logs fit in the rest.
 ROOT_SIZE_GB="${ROOT_SIZE_GB:-100}"
-# Cores 8-31 with their SMT siblings 40-63, shared by the DeepSeek containers (CT 125-127):
+# Cores 8-31 with their SMT siblings 40-63, shared by the DeepSeek containers (CT 125-128):
 # ds41-host.sh lets one of them hold the cards and run. Strata's engine pins one thread per physical core. Other
 # guests, such as CT 121, keep cores 0-7: Proxmox's balancer moves `cores` guests off the CPUs of a
 # running container with its own cpuset.
@@ -70,7 +72,8 @@ the Proxmox host as root.
 
   ./create-lxc-ds41-engine.sh strata   # CT 125 ds41-strata: upstream Strata (strata-dsv41)
   ./create-lxc-ds41-engine.sh llama    # CT 126 ds41-llama: llama.cpp
-  ./create-lxc-ds41-engine.sh maya     # CT 127 ds41-maya: Project Maya (maya-ds4); then install-maya.sh
+  ./create-lxc-ds41-engine.sh maya     # CT 127 ds41-maya: Project Maya (maya-ds4) on GPU 2; then install-maya.sh
+  ./create-lxc-ds41-engine.sh maya2    # CT 128 ds41-maya2: Project Maya on both cards; then VMID=128 install-maya.sh
   ./ds41-host.sh take 125              # then both cards, its memory and autostart
 
 Creates an unprivileged Ubuntu LXC (the newest UBUNTU_RELEASE template) with the newest
@@ -82,8 +85,8 @@ store is mounted read-only at /models, the
 owner telemetry read-only at /owner-telemetry, and /models-dev is writable. The containers
 share the CPUs in CPUSET.
 
-No card is attached here: only one of CT 125, CT 126 and CT 127 holds the cards, both for
-CT 125 and GPU 2 alone for the others, and ds41-host.sh moves them with the thermal
+No card is attached here: only one of CT 125-128 holds the cards, both for CT 125 and
+CT 128 and GPU 2 alone for the others, and ds41-host.sh moves them with the thermal
 watchdog's map.
 
 Re-running is safe: an existing container is configured, not recreated, and keeps its
