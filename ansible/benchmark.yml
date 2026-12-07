@@ -25,7 +25,9 @@
     gpu: 1
     gpus:
       "1":
-        # 0000:03:00.0, Qwen3.6-35B-A3B.
+        # 0000:03:00.0, Qwen3.6-35B-A3B in CT 120 as
+        # pro-v620/create-lxc-llamacpp-qwen3.6-35b-a3b.sh builds it. retired_gpus stops this
+        # selection while CT 120 does not exist; remove its entry there after a rebuild.
         vmid: 120
         service: llamacpp
         model_key: qwen3.6-35b-a3b
@@ -41,10 +43,15 @@
         results_label: llamacpp
         # Agent sessions run to each preset's own depth.
         agent_depth: 0
-    # Selections that no longer have a llama.cpp target, and why. GPU 2's was CT 123
+    # Selections that no longer have a llama.cpp target, and why. GPU 1's was CT 120
+    # (Qwen3.6-35B-A3B), and the card has no workload. GPU 2's was CT 123
     # (Qwen3.8-Flash-Next); CT 125 now serves DeepSeek-V4.1-Flash on Strata's engine
     # there, whose results would not compare with this batch's.
     retired_gpus:
+      "1": >-
+        GPU 1 has no benchmark target since CT 120 was removed on 2026-12-07. Rebuild it with
+        pro-v620/create-lxc-llamacpp-qwen3.6-35b-a3b.sh or restore its backup
+        (pro-v620/README.md), then remove "1" from retired_gpus in ansible/benchmark.yml.
       "2": >-
         GPU 2 has no llama.cpp benchmark target since CT 123 was removed on 2026-12-03.
         CT 125 serves another engine and model on that card (pro-v620/ds41/README.md).

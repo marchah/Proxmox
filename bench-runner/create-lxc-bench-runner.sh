@@ -19,7 +19,9 @@ IP_CONFIG="${IP_CONFIG:-dhcp}"
 PASSWORD="${PASSWORD:-}"
 START_ON_BOOT="${START_ON_BOOT:-0}"
 START_AFTER_CREATE="${START_AFTER_CREATE:-1}"
-TARGET_LXC_VMID="${TARGET_LXC_VMID:-120}"
+# The model container whose address becomes the default endpoint. No default: set it, or
+# TARGET_BASE_URL. The Ansible batch points the runner at the GPU's container itself.
+TARGET_LXC_VMID="${TARGET_LXC_VMID:-}"
 TARGET_BASE_URL="${TARGET_BASE_URL:-}"
 OPENAI_MODEL="${OPENAI_MODEL:-}"
 RESULTS_DIR="${RESULTS_DIR:-/results}"
@@ -40,7 +42,7 @@ Run this script on the Proxmox host as root.
 
 Useful overrides:
   VMID=200 LXC_HOSTNAME=bench-runner ./create-lxc-bench-runner.sh
-  TARGET_LXC_VMID=120 ./create-lxc-bench-runner.sh
+  TARGET_LXC_VMID=<ct> ./create-lxc-bench-runner.sh
   TARGET_BASE_URL=http://192.168.50.123:1234/v1 ./create-lxc-bench-runner.sh
   OPENAI_MODEL=served-model-id ./create-lxc-bench-runner.sh
   INSTALL_LM_EVAL=0 ./create-lxc-bench-runner.sh
@@ -120,7 +122,7 @@ discover_target_base_url() {
     return
   fi
 
-  if pct status "${TARGET_LXC_VMID}" >/dev/null 2>&1; then
+  if [[ -n ${TARGET_LXC_VMID} ]] && pct status "${TARGET_LXC_VMID}" >/dev/null 2>&1; then
     target_ip="$(pct exec "${TARGET_LXC_VMID}" -- hostname -I 2>/dev/null | awk '{print $1}' || true)"
     if [[ -n ${target_ip} ]]; then
       TARGET_BASE_URL="http://${target_ip}:1234/v1"
@@ -396,7 +398,7 @@ is currently served there. MODEL_IDENTIFIER defaulted to
 "local-model" and benchmarks will FAIL until this is fixed.
 
 Fix one of:
-  - Start the LLM runtime container (CT 120), load a model, then edit
+  - Start the LLM runtime container, load a model, then edit
     /opt/bench-runner/config/local-model.env (MODEL_IDENTIFIER=).
   - Re-create this LXC with OPENAI_MODEL=<served-model-id>.
   - Re-create this LXC with TARGET_BASE_URL=http://<ip>:1234/v1.

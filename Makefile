@@ -4,8 +4,10 @@
 
 PLAYBOOK := ansible/benchmark.yml
 SECRETS  := ansible/secrets.yml
-# GPU=1 benchmarks CT 120 (0000:03:00.0). GPU=2 stops in the playbook: its llama.cpp target,
-# CT 123, was removed on 2026-12-03. PARALLEL defaults per GPU in ansible/benchmark.yml.
+# GPU picks the card. Both stop in the playbook with an error: GPU 1's llama.cpp target,
+# CT 120 (0000:03:00.0), was removed on 2026-12-07, and GPU 2's, CT 123, on 2026-12-03.
+# GPU=1 benchmarks a rebuilt CT 120 once its retired_gpus entry is removed. PARALLEL
+# defaults per GPU in ansible/benchmark.yml.
 GPU      ?= 1
 # MODEL runs a model that is not deployed in the GPU's container (the `models` map in
 # ansible/benchmark.yml); none is defined since MODEL=glm53f went with CT 123.

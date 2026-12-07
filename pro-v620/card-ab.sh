@@ -2,16 +2,19 @@
 # Per-card A/B of the two V620s: llama-bench on the same model, build and flags, from one
 # container that holds both cards. Runs on the Proxmox HOST as root.
 #
-#   ./qwen38-flash-next/ct120-cutover.sh to-qwen38fn     # CT 120 takes both cards
-#   VMID=120 ./qwen38-flash-next/thermal-guard.sh         # another shell
-#   VMID=120 ./card-ab.sh
+#   VMID=<ct> ./qwen38-flash-next/thermal-guard.sh        # another shell
+#   VMID=<ct> ./card-ab.sh
+#
+# VMID is required: a container that holds both cards. The 2026-10-08 record ran in CT 120,
+# which ./qwen38-flash-next/ct120-cutover.sh gave both cards; CT 120 was removed on
+# 2026-12-07, and the cutover is retired.
 #
 # Rounds alternate which card runs first, so thermal drift cannot favour one. While each
 # bench runs, both cards' clock, power, junction temperature and VRAM are sampled every
 # second; the card whose VRAM rose is the one the bench ran on, whatever its Vulkan index.
 set -Eeuo pipefail
 
-VMID="${VMID:-120}"
+VMID="${VMID:-}"
 ROUNDS="${ROUNDS:-3}"
 REPS="${REPS:-3}"
 MODEL="${MODEL:-/models/hf/Qwen3.6-35B-A3B-UD-Q5_K_XL.gguf}"
@@ -29,6 +32,7 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 log() { printf '==> %s\n' "$*"; }
 
 [ "$(id -u)" -eq 0 ] || die "run as root on the Proxmox host"
+[ -n "$VMID" ] || die "set VMID to a container that holds both cards"
 cd "$(dirname "$(readlink -f "$0")")"
 [ -x ./capture-env.sh ] || die "capture-env.sh not found or not executable"
 [ ! -e "$TRIP_FILE" ] || die "thermal trip recorded in ${TRIP_FILE}; check cooling, then remove it"

@@ -18,7 +18,7 @@ LOG="${LOG:-/root/qwen38-flash-next/guard.log}"
 # unit (leave that to the production watchdog).
 PATTERNS="${PATTERNS:-llama-bench llama-server}"
 # VMID=<ct> guards only that container's cards and acts only inside it, so a sweep in
-# another container cannot take down CT 120's production server. Unset, it watches both
+# one container cannot take down another's production server. Unset, it watches both
 # cards (or CARDS) and acts in whichever running container owns the hot card, or on the host.
 # The undervolt, spec-ab and rocm-ab harnesses run it that way, the last inside a VM.
 VMID="${VMID:-}"

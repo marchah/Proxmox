@@ -9,8 +9,8 @@ set -Eeuo pipefail
 # silently caps memory bandwidth to a third.
 #
 # The benchmark itself usually runs in the bench-runner LXC, e.g.:
-#   ./run-with-host-telemetry.sh pct exec 200 -- bash -lc 'llm-bench-baseline'
-#   OUT_DIR=./ctx32k GPU_VMID=120 ./run-with-host-telemetry.sh pct exec 200 -- bash -lc 'llm-bench-concurrency'
+#   GPU_VMID=<ct> ./run-with-host-telemetry.sh pct exec 200 -- bash -lc 'llm-bench-baseline'
+#   OUT_DIR=./ctx32k GPU_VMID=<ct> ./run-with-host-telemetry.sh pct exec 200 -- bash -lc 'llm-bench-concurrency'
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly SCRIPT_DIR
@@ -18,7 +18,8 @@ readonly SAMPLER="${SCRIPT_DIR}/../scripts/benchmarks/system-sampler.py"
 readonly SUMMARIZER="${SCRIPT_DIR}/../scripts/benchmarks/summarize-telemetry.py"
 readonly BMC_SAMPLER="${SCRIPT_DIR}/bmc-sampler.py"
 
-GPU_VMID="${GPU_VMID:-120}"
+# The container that owns the GPU. Required.
+GPU_VMID="${GPU_VMID:-}"
 OUT_DIR="${OUT_DIR:-./host-telemetry}"
 TELEMETRY_INTERVAL="${TELEMETRY_INTERVAL:-1}"
 # ipmitool needs ~3 s per read.
@@ -38,10 +39,10 @@ Run on the Proxmox host as root:
   ./run-with-host-telemetry.sh <command to run while sampling> [args...]
 
 Example:
-  ./run-with-host-telemetry.sh pct exec 200 -- bash -lc 'llm-bench-baseline'
+  GPU_VMID=<ct> ./run-with-host-telemetry.sh pct exec 200 -- bash -lc 'llm-bench-baseline'
 
-Env overrides:
-  GPU_VMID=120                Container that owns the GPU.
+Env:
+  GPU_VMID=<ct>               Container that owns the GPU. Required.
   OUT_DIR=./host-telemetry    Where to write host-telemetry.jsonl, bmc-telemetry.jsonl
                               and their summaries.
   TELEMETRY_INTERVAL=1        Sampler interval (seconds).
@@ -96,6 +97,7 @@ main() {
   require_command pct
   require_command python3
   [[ -f ${SAMPLER} ]] || die "sampler not found: ${SAMPLER}"
+  [[ -n ${GPU_VMID} ]] || die "set GPU_VMID to the container that owns the GPU"
   pct status "${GPU_VMID}" >/dev/null 2>&1 || die "GPU container ${GPU_VMID} not found"
 
   mkdir -p "${OUT_DIR}"

@@ -100,7 +100,7 @@ sys.stderr.write(f"Preflight OK: model '{model}' is served at {base_url}\n")
 PY
 
   if [[ "${preflight_status}" -eq 2 ]]; then
-    printf 'Aborting: model API at %s is unreachable. Start the LLM runtime (CT 120) or set MODEL_API_URL.\n' "${MODEL_API_URL}" >&2
+    printf 'Aborting: model API at %s is unreachable. Start the LLM runtime or set MODEL_API_URL.\n' "${MODEL_API_URL}" >&2
     printf 'Set BENCHMARK_PREFLIGHT=false to skip this check.\n' >&2
     exit 1
   elif [[ "${preflight_status}" -eq 3 ]]; then

@@ -43,17 +43,20 @@ POLL_SECS="${POLL_SECS:-2}"
 # Action on trip: stop = gracefully stop the LLM service; warn = log only (for tests).
 WATCHDOG_ACTION="${WATCHDOG_ACTION:-stop}"
 # The LLM server lives in an LXC; the host stops it via pct. Override PROTECT_CMD /
-# RESUME_CMD (run via `bash -c`) to protect something else entirely.
-LLM_CT_VMID="${LLM_CT_VMID:-120}"
-LLM_SERVICE="${LLM_SERVICE:-llamacpp}"
+# RESUME_CMD (run via `bash -c`) to protect something else entirely. LLM_CT_VMID and
+# LLM_SERVICE are the legacy single service, used only with an empty GPU_SERVICE_MAP;
+# they have no default.
+LLM_CT_VMID="${LLM_CT_VMID:-}"
+LLM_SERVICE="${LLM_SERVICE:-}"
 PROTECT_CMD="${PROTECT_CMD:-}"
 RESUME_CMD="${RESUME_CMD:-}"
 # Map PCI=VMID:service entries to their owning workload. An unmapped hot card
 # stops every mapped service. An explicit empty map uses LLM_CT_VMID/LLM_SERVICE;
 # PROTECT_CMD/RESUME_CMD override both. Keep this aligned with container passthrough.
 # The service `@container` stands for the whole container (pct stop), for a workload no
-# unit owns, such as the DeepSeek containers' runs (CT 125-127).
-GPU_SERVICE_MAP="${GPU_SERVICE_MAP-0000:03:00.0=120:llamacpp,0000:83:00.0=125:@container}"
+# unit owns, such as the DeepSeek containers' runs (CT 125-127). GPU 1 (0000:03:00.0) has
+# no workload and no entry, so an over-temp GPU 1 stops every mapped workload.
+GPU_SERVICE_MAP="${GPU_SERVICE_MAP-0000:83:00.0=125:@container}"
 # Leave the server DOWN after a trip (default) or auto-restart it once cooled.
 # Default false: reaching the trip temp means cooling could not keep up, so resuming
 # into the same load risks a loop — require a human to confirm it is safe.

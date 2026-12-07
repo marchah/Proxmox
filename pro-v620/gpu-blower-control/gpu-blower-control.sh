@@ -19,7 +19,7 @@ CONF=${CONF:-/etc/gpu-blower-control.env}
 # shellcheck source=/dev/null  # runtime config, path is site-specific
 [[ -r $CONF ]] && . "$CONF"
 
-# GPU 1 is CT 120's card, GPU 2 CT 123's; FAN4 cools the top card (83:00.0), FAN5 the bottom.
+# GPU 1 is 03:00.0, GPU 2 83:00.0; FAN4 cools the top card (83:00.0), FAN5 the bottom.
 : "${GPU1_PCI:=0000:03:00.0}"; : "${GPU1_FAN:=5}"
 : "${GPU2_PCI:=0000:83:00.0}"; : "${GPU2_FAN:=4}"
 : "${EDGE_MIN_C:=35}"          # at/below -> PWM_MIN_PCT

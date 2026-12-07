@@ -11,7 +11,8 @@
 #   CT=<ct> CT_SERVICE=<unit> card.sh status
 #
 # Runtime rebinds only: nothing persists across a host reboot, which binds amdgpu as usual.
-# CT 120's card is never touched; every move ends by checking CT 120 still answers.
+# GPU 1 (0000:03:00.0) is never touched. With GPU1_HEALTH set, every move ends by checking
+# that the model server on GPU 1 still answers.
 set -Eeuo pipefail
 
 PCI="${PCI:-0000:83:00.0}"
@@ -20,9 +21,11 @@ CT="${CT:-}"; CT_SERVICE="${CT_SERVICE:-}"
 [ -n "$CT" ] && [ -n "$CT_SERVICE" ] \
   || { echo "usage: CT=<ct> CT_SERVICE=<unit> $0 to-vm|to-host|restore|status" >&2; exit 2; }
 VMID="${VMID:-301}"
-CT120_HEALTH="${CT120_HEALTH:-http://llamacpp.lan:1234/health}"
+# The /health URL of the model server on GPU 1, e.g. http://llamacpp.lan:1234/health for a
+# rebuilt CT 120. Empty: no check.
+GPU1_HEALTH="${GPU1_HEALTH:-}"
 # GFX offset for the test card, on both sides. 0 = stock: at −100 mV this card returns
-# non-reproducible perplexity and occasional NaN (see README). CT 120's card is not touched.
+# non-reproducible perplexity and occasional NaN (see README). GPU 1 is not touched.
 AB_OFFSET_MV="${AB_OFFSET_MV:-0}"
 DEV="/sys/bus/pci/devices/${PCI}"
 
@@ -58,11 +61,12 @@ guest_card_up(){ vm sh -c 'ls -d /sys/class/drm/card*/device/hwmon/hwmon* >/dev/
 
 blower_reads_vm(){ grep -q "temps from: vm${VMID}" <<<"$(journalctl -u gpu-blower-control --since "$1" --no-pager -o cat)"; }
 
-check_ct120(){ curl -fsS -m 10 "$CT120_HEALTH" >/dev/null || die "CT 120 does not answer ${CT120_HEALTH}"; say "CT 120 healthy"; }
+check_gpu1(){ [ -n "$GPU1_HEALTH" ] || return 0
+  curl -fsS -m 10 "$GPU1_HEALTH" >/dev/null || die "GPU 1's server does not answer ${GPU1_HEALTH}"; say "GPU 1's server healthy"; }
 
 offset_of(){ grep -A1 OD_VDDGFX_OFFSET "/sys/bus/pci/devices/$1/pp_od_clk_voltage" | tail -1; }
 # amdgpu forgets OverDrive state on unbind, so set the test card's offset after every rebind.
-# Only this card: restarting gpu-undervolt would also reset CT 120's card.
+# Only this card: restarting gpu-undervolt would also reset GPU 1.
 host_undervolt(){ local o
   GPU_PCI_ADDRESS="$PCI" OFFSET_MV="$AB_OFFSET_MV" /usr/local/sbin/gpu-undervolt apply >/dev/null
   o=$(offset_of "$PCI"); [ "$o" = "${AB_OFFSET_MV}mV" ] || die "${PCI} offset is '${o}', expected ${AB_OFFSET_MV}mV"
@@ -99,7 +103,7 @@ to_vm(){
   [ "$(vm sh -c 'grep -A1 OD_VDDGFX_OFFSET /sys/class/drm/card*/device/pp_od_clk_voltage 2>/dev/null | tail -1')" = "${AB_OFFSET_MV}mV" ] \
     || die "guest offset did not apply"
   say "guest offset ${AB_OFFSET_MV}mV"
-  check_ct120
+  check_gpu1
 }
 
 to_host(){
@@ -133,7 +137,7 @@ to_host(){
   # A CT started while the card was away has no node for it; restart so it mounts the card.
   if ct_running; then say "stopping CT ${CT} to remount the card"; pct stop "$CT"; fi
   say "starting CT ${CT}"; pct start "$CT"
-  check_ct120
+  check_gpu1
 }
 
 restore(){

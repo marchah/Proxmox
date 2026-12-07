@@ -855,7 +855,7 @@ def render_report(run_dir: Path, description: str) -> str:
             lines.extend(clock_rows)
             lines.append("")
 
-    # Run-level telemetry sampled inside the model container (e.g. CT 120) by
+    # Run-level telemetry sampled inside the model container by
     # host/run-with-target-telemetry.sh, merged in after the benchmark. Unlike
     # the per-benchmark telemetry above (the bench-runner client), its CPU/RAM/
     # process figures describe the model server itself.

@@ -3,12 +3,12 @@
 # Runs on the Proxmox HOST as root and changes nothing. Test records paste its output
 # (see TEST-RECORDS.md); placement-sweep.sh and `make bench` save it with every run.
 #
-#   ./capture-env.sh 123                         # CT 123, its active llama.cpp unit
-#   ./capture-env.sh 120 llamacpp                # name the unit
-#   ./capture-env.sh 123 strata-qwen38fn         # Strata (../strata/)
-#   ./capture-env.sh 123 maya-glm53f             # Project Maya (../maya/)
+#   ./capture-env.sh <ct>                        # the container's active unit, from the list below
+#   ./capture-env.sh <ct> llamacpp               # name the unit
+#   ./capture-env.sh <ct> strata-qwen38fn        # Strata (../strata/)
+#   ./capture-env.sh <ct> maya-glm53f            # Project Maya (../maya/)
 #   GUEST_SSH=root@rocm-vm ./capture-env.sh 310  # a VM: guest commands go over ssh
-#   HASH_MODELS=true ./capture-env.sh 123        # also sha256 each model file (minutes)
+#   HASH_MODELS=true ./capture-env.sh <ct>       # also sha256 each model file (minutes)
 #
 # Model files are identified by name, size and download stamp. Their pinned checksums
 # are in the repo at the harness commit the record names.
