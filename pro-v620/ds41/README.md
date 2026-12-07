@@ -1,9 +1,9 @@
-# DeepSeek-V4.1-Flash containers (CT 125, CT 126, CT 127)
+# DeepSeek-V4.1-Flash containers (CT 125-128)
 
-Three unprivileged LXCs run DeepSeek-V4.1-Flash-1017 engines on the V620s. One of them holds
+Four unprivileged LXCs run DeepSeek-V4.1-Flash-1017 engines on the V620s. One of them holds
 the cards at a time. Since 2026-10-31 CT 125 serves the model, and since 2026-12-07 on both
 cards, GPU 2 (`0000:83:00.0`) and GPU 1 (`0000:03:00.0`). CT 126 and CT 127 take GPU 2 alone,
-only for A/B runs, and are stopped otherwise. CT 125's engine is upstream
+and CT 128 both cards, only for A/B runs; they are stopped otherwise. CT 125's engine is upstream
 [Strata](https://github.com/Niko1221/Strata)'s `strata-dsv41` with the gfx1030 patches of the
 private fork [marchah/strata-v620](https://github.com/marchah/strata-v620). Upstream removed the
 DeepSeek engine in 0.2.14 (2026-11-11), so the fork stays on `9b7a1d84f`, the last upstream commit
@@ -16,13 +16,15 @@ CT 125 and CT 126 were created on 2026-10-27 to compare upstream Strata's engine
 llama.cpp on the same file (strata-ds41 #211). The strata-ds41 fork and its development
 container, CT 124, were retired on 2026-11-02. CT 127 was created on 2026-11-17 to compare
 [Project Maya](https://github.com/mw00/project-maya)'s DeepSeek engine, which Strata's was
-ported from, with CT 125 on the same file.
+ported from, with CT 125 on the same file. CT 128 runs a newer Maya release on both cards, to
+compare with CT 125 on two cards; CT 127 stays the one-card reference.
 
 | CT | Hostname | Runs | Guest firewall |
 | --- | --- | --- | --- |
 | 125 | `ds41-strata` | `strata-deepseek.service`: Strata's server (`serve/server.py`) with `strata-dsv41` on both cards, UD-Q4_K_XL with the DSpark drafter and the vision tower, 256K context, OpenAI-compatible API on `:1234`, no API key | None: it serves the LAN |
 | 126 | `ds41-llama` | llama.cpp, the comparison engine; started only for a run | SSH in from the LAN; out, DNS to the router and the internet |
-| 127 | `ds41-maya` | Project Maya's `maya-ds4` on UD-Q4_K_XL, `maya-deepseek.service` (disabled) on `:1234`; started only for a run | the same as CT 126 |
+| 127 | `ds41-maya` | Project Maya's `maya-ds4` (v1.1.65) on UD-Q4_K_XL on GPU 2, `maya-deepseek.service` (disabled) on `:1234`; started only for a run | the same as CT 126 |
+| 128 | `ds41-maya2` | Project Maya's `maya-ds4` (v1.2.5) on UD-Q4_K_XL on both cards (`--tp 2`), `maya-deepseek.service` (disabled) on `:1234`; started only for a run | the same as CT 126 |
 
 The guest rules apply only while the datacenter firewall is on, and it stays off.
 
@@ -35,6 +37,8 @@ On the Proxmox host, as root:
 ./create-lxc-ds41-engine.sh llama    # CT 126
 ./create-lxc-ds41-engine.sh maya     # CT 127
 ./install-maya.sh                    # CT 127: Maya, its pack, drafter and config
+./create-lxc-ds41-engine.sh maya2    # CT 128
+VMID=128 ./install-maya.sh           # CT 128: the same, Maya v1.2.5 on both cards
 ./ds41-host.sh take 125              # both cards, its memory and autostart
 ```
 
@@ -42,13 +46,13 @@ On the Proxmox host, as root:
 | --- | --- |
 | Template | The newest build of Ubuntu 24.04's standard template (`UBUNTU_RELEASE`) |
 | ROCm | The newest `amdrocm-core-dev<series>-gfx1030` in AMD's repository, from the path for the container's Ubuntu release; under `/opt/rocm/core-<series>`, on every login's paths. A re-run keeps the newest series a container has; a newer series installs beside it by hand (`apt-get install amdrocm-core-dev<series>-gfx1030`). |
-| CPUs | `lxc.cgroup2.cpuset.cpus: 8-31,40-63` (cores 8-31 and their SMT siblings), `cores: 48`, the same set in all three. Strata's engine pins one thread per physical core. Other guests, such as CT 121, keep cores 0-7: Proxmox's balancer moves `cores` guests off the CPUs of a running container with its own cpuset. |
+| CPUs | `lxc.cgroup2.cpuset.cpus: 8-31,40-63` (cores 8-31 and their SMT siblings), `cores: 48`, the same set in all four. Strata's engine pins one thread per physical core. Other guests, such as CT 121, keep cores 0-7: Proxmox's balancer moves `cores` guests off the CPUs of a running container with its own cpuset. |
 | Memory | 64 GiB without a card; `take` raises it (see below); swap 0 |
 | Disk | 100 GB on `local-lvm` |
 | Mounts | `/models` (the model store, read-only), `/models-dev` (`/mnt/models/store/dev`, writable), `/owner-telemetry` (`/mnt/ds41-telemetry`, read-only) |
 | Limits | `lxc.prlimit.memlock: unlimited`: the engines page-lock host memory |
 | User | `agent`, passwordless sudo inside the container, groups `video` and `render`; key-only SSH with another engine container's authorized keys plus `AGENT_SSH_PUBKEY`. No GitHub credentials: results come back through `/models-dev`. |
-| MAC | `BC:24:11:C0:DE:` and the VMID's last two digits (`:25`, `:26`, `:27`); `:25` and `:26` are reserved on the router |
+| MAC | `BC:24:11:C0:DE:` and the VMID's last two digits (`:25` to `:28`); `:25` and `:26` are reserved on the router |
 
 `/mnt/ds41-telemetry` is a host tmpfs, where a start gate publishes host telemetry to the
 container. The provisioner refuses to run without it; `/etc/fstab` holds:
@@ -102,18 +106,19 @@ detects a silent engine, writes a backtrace to `STRATA_HANG_BT` and ends the eng
 ## The cards: `ds41-host.sh`
 
 ```bash
-./ds41-host.sh take <125|126|127>   # that container's cards to it
+./ds41-host.sh take <125|126|127|128>   # that container's cards to it
 ./ds41-host.sh status
 ```
 
 | Command | Cards | GPU 1's DRM nodes | Watchdog map | ROCm lists |
 | --- | --- | --- | --- | --- |
-| `take 125` | GPU 2 and GPU 1 | passed in | both cards to `125:@container` | 2 GPUs |
+| `take 125`, `take 128` | GPU 2 and GPU 1 | passed in | both cards to `<ct>:@container` | 2 GPUs |
 | `take 126`, `take 127` | GPU 2 | denied | GPU 2 to `<ct>:@container`; GPU 1 idle, no entry | 1 GPU |
 
-CT 125 is the cards' default holder, so `take 125` ends an A/B run on CT 126 or CT 127. An
-A/B run gives CT 126 or CT 127 GPU 2 alone, as in their earlier runs, so its results compare
-with those, and with CT 125's one-card runs, not with CT 125 on two cards.
+CT 125 is the cards' default holder, so `take 125` ends an A/B run on CT 126, CT 127 or CT 128.
+An A/B run gives CT 126 or CT 127 GPU 2 alone, as in their earlier runs, so its results compare
+with those, and with CT 125's one-card runs, not with CT 125 on two cards. CT 128 takes both
+cards, like CT 125 (`TWO_CARD_CTS`), so its runs compare with CT 125's two-card ones.
 
 `take` releases the other DeepSeek containers: stopped, autostart off, 64 GiB, no GPU
 entries and no deny rules. It rewrites the thermal watchdog's map for the cards it hands
@@ -170,13 +175,25 @@ scripts in strata-v620's `tools/v620/host/` (each checks size and SHA-256):
 `strata-dsv41` loads a pack that upstream's `tools/dsv41/pack_gguf.py` builds from these
 files. The packs sit under `/models-dev/211-upstream-spike/`.
 
-## Project Maya (CT 127)
+## Project Maya (CT 127, CT 128)
 
 `install-maya.sh` installs [Project Maya](https://github.com/mw00/project-maya)'s DeepSeek
 engine, `maya-ds4`, which Strata's `strata-dsv41` was ported from. It runs Maya's own setup
 without questions: `--ds4-quant gguf-q4` (UD-Q4_K_XL, which the setup installs when asked but
-no longer lists), one GPU, a 262,144-token context, DSpark on. The setup reads the cards from
+no longer lists), a 262,144-token context, DSpark on. The setup reads the cards from
 the kernel's KFD topology in sysfs, so it runs while CT 125 holds the cards.
+
+`VMID` picks the container, and with it the release, the cards and the models folder:
+
+| | CT 127 (`./install-maya.sh`) | CT 128 (`VMID=128 ./install-maya.sh`) |
+| --- | --- | --- |
+| Release (`MAYA_RELEASE`, `MAYA_COMMIT`) | v1.1.65, `c81fab6c9d63` | v1.2.5, `0131599a9178` |
+| Cards (`GPUS`) | `--gpu 0`: one | `--gpus 0,1`: Maya's layer split, written as `--tp 2` in its config |
+| ROCm | 10.1, as created on 2026-11-17 | the newest series when it is created |
+| Models folder (`MODELS`) | `/models-dev/maya-ds4` | `/models-dev/maya-ds4-128`: Maya writes its pack inside it, so the two releases keep their own |
+
+Both releases pin the same llama.cpp commit (`3cf03257`). The table below names CT 127's
+paths; CT 128's are the same under its own release folder and models folder.
 
 | Part | Where (CT 127) | Pinned by |
 | --- | --- | --- |
@@ -194,7 +211,7 @@ the kernel's KFD topology in sysfs, so it runs while CT 125 holds the cards.
   for AMD, where CT 125's engine leaves about 580 MiB. `reasoning_effort: high`, and
   temperature 1.0.
 - **Logs.** The engine log is `maya-ds4-hip.log` in the source folder. Run `du -sh /opt/maya-ds4
-  /models-dev/maya-ds4` in CT 127 for what the install takes.
+  /models-dev/maya-ds4` in CT 127 (`/models-dev/maya-ds4-128` in CT 128) for what the install takes.
 - **Re-running.** Maya's setup skips what is done, so a re-run takes about a minute.
 
 ## Thermal safety

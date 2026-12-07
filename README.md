@@ -32,7 +32,8 @@ from CT 120 `llamacpp` until CT 120 was removed on 2026-12-07: llama.cpp on Vulk
 rebuild or restore it.
 
 CT 126 `ds41-llama` (llama.cpp) and CT 127 `ds41-maya` (Project Maya) take GPU 2 alone, only
-for A/B runs, and are stopped otherwise; GPU 1 is idle meanwhile. From 2026-09-18 to
+for A/B runs, and are stopped otherwise; GPU 1 is idle meanwhile. CT 128 `ds41-maya2` (a newer
+Project Maya) takes both cards, also only for A/B runs. From 2026-09-18 to
 2026-10-31 GPU 2 served Qwen3.8-Flash-Next (180B total, 6B active) from CT 123, with part of
 the experts in system RAM. That setup is retired: CT 123 was removed on 2026-12-03
 ([qwen38-flash-next/](pro-v620/qwen38-flash-next/README.md)).
@@ -123,7 +124,7 @@ stream and about 80 t/s total at four concurrent streams. LM Studio on the same 
 | [qwen38-flash-next/](pro-v620/qwen38-flash-next/README.md) | Qwen3.8-Flash-Next, retired with CT 123 on 2026-12-03: its CPU/GPU placement measurements, and the sweep tools and thermal guard |
 | [host-memory/](pro-v620/host-memory/README.md) | The host's memory bandwidth, the BIOS settings that act on it, and the DIMM thermal throttle |
 | [strata/](pro-v620/strata/README.md) | The Strata engine on HIP (ROCm 10.0) for Flash-Next in CT 123, retired on 2026-12-03, and its sweep tools |
-| [ds41/](pro-v620/ds41/README.md) | CT 125-127: DeepSeek-V4.1-Flash on Strata's engine, llama.cpp and Project Maya, and moving the cards between containers |
+| [ds41/](pro-v620/ds41/README.md) | CT 125-128: DeepSeek-V4.1-Flash on Strata's engine, llama.cpp and Project Maya, and moving the cards between containers |
 | [glm53-flash/](pro-v620/glm53-flash/README.md), [maya/](pro-v620/maya/README.md), [mimo-v26-pro/](pro-v620/mimo-v26-pro/README.md) | GLM-5.3-Flash and MiMo-V2.6-Pro-RL: tested, not deployed |
 | [spec-ab/](pro-v620/spec-ab/README.md) | Speculative decoding on CT 120, before its removal: MTP, draft length, DFlash |
 | [rocm-ab/](pro-v620/rocm-ab/README.md) | Vulkan against ROCm in a passthrough VM |
@@ -139,7 +140,8 @@ stream and about 80 t/s total at four concurrent streams. LM Studio on the same 
 | --- | --- | --- | --- |
 | CT 125 | `ds41-strata` | DeepSeek-V4.1-Flash on upstream Strata's engine (`strata-dsv41`) on both GPUs, API `:1234` | [ds41/](pro-v620/ds41/README.md) |
 | CT 126 | `ds41-llama` | DeepSeek-V4.1-Flash on llama.cpp, the comparison engine; started only for a run, on GPU 2 | [ds41/](pro-v620/ds41/README.md) |
-| CT 127 | `ds41-maya` | DeepSeek-V4.1-Flash on Project Maya's engine (`maya-ds4`), the comparison engine; started only for a run, on GPU 2 | [ds41/](pro-v620/ds41/README.md) |
+| CT 127 | `ds41-maya` | DeepSeek-V4.1-Flash on Project Maya's engine (`maya-ds4`, v1.1.65), the comparison engine; started only for a run, on GPU 2 | [ds41/](pro-v620/ds41/README.md) |
+| CT 128 | `ds41-maya2` | DeepSeek-V4.1-Flash on Project Maya's engine (`maya-ds4`, v1.2.5), the comparison engine; started only for a run, on both GPUs | [ds41/](pro-v620/ds41/README.md) |
 | CT 200 | `bench-runner` | Disposable OpenAI-compatible endpoint benchmarks | [bench-runner/](bench-runner/README.md) |
 
 | VMID range | Purpose |
@@ -160,7 +162,7 @@ stream and about 80 t/s total at four concurrent streams. LM Studio on the same 
 
 The GGUF store is an LVM-thin pool on the whole NVMe holding one ext4 volume,
 `models/shared`, sized to the whole pool and mounted at `/mnt/models`. The unprivileged
-CT 125-127 bind `/mnt/models/store` (owned by UID 1000) read-only at `/models`. Each GGUF is
+CT 125-128 bind `/mnt/models/store` (owned by UID 1000) read-only at `/models`. Each GGUF is
 stored once, and survives `pct destroy`: CT 120's Qwen3.6 files are still there. It is not
 ZFS: the ARC would cache the mmapped GGUFs a second time next to the page cache. Its
 `/etc/fstab` entry:
@@ -170,7 +172,7 @@ ZFS: the ARC would cache the mmapped GGUFs a second time next to the page cache.
 ```
 
 - A bind mount blocks `pct snapshot` for every container that has one. vzdump skips it.
-- CT 125-127 write only its `dev/` folder, which they mount at `/models-dev`. CT 120's
+- CT 125-128 write only its `dev/` folder, which they mount at `/models-dev`. CT 120's
   provisioner binds the store writable at `/models`: its `llamacpp` user is UID 1000.
 - The fstab entry uses `nofail`, so a missing NVMe does not stop the host booting:
   `store/` is then absent and a container that binds it refuses to start instead of
