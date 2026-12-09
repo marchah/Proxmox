@@ -1,8 +1,9 @@
 # DeepSeek-V4.1-Flash containers (CT 125-128)
 
 Four unprivileged LXCs run DeepSeek-V4.1-Flash-1017 engines on the V620s. One of them holds
-the cards at a time. Since 2026-10-31 CT 125 serves the model, and since 2026-12-07 on both
-cards, GPU 2 (`0000:83:00.0`) and GPU 1 (`0000:03:00.0`). CT 126 and CT 127 take GPU 2 alone,
+the cards at a time. CT 125 served the model from 2026-10-31, on both cards, GPU 2
+(`0000:83:00.0`) and GPU 1 (`0000:03:00.0`), from 2026-12-07; since 2026-12-09 CT 130
+([../qwen4/](../qwen4/README.md)) holds the cards and CT 125 is stopped. CT 126 and CT 127 take GPU 2 alone,
 and CT 128 both cards, only for A/B runs; they are stopped otherwise. CT 125's engine is upstream
 [Strata](https://github.com/Niko1221/Strata)'s `strata-dsv41` with the gfx1030 patches of the
 private fork [marchah/strata-v620](https://github.com/marchah/strata-v620). Upstream removed the
@@ -225,6 +226,7 @@ The watchdog stops a service with `pct exec <VMID> -- systemctl stop <unit>`, an
 engines' runs are not services. A map entry `<VMID>:@container` stops the whole container
 with `pct stop` instead; an already-stopped container counts as stopped. While CT 125 holds
 both cards the map is `0000:03:00.0=125:@container,0000:83:00.0=125:@container`, so either
-card's trip stops CT 125. During an A/B run the map is `0000:83:00.0=<ct>:@container`: GPU 1
+card's trip stops CT 125; the same holds for CT 128 and CT 130 (`130:@container` since
+2026-12-09). During an A/B run the map is `0000:83:00.0=<ct>:@container`: GPU 1
 is idle with no entry, and an over-temp GPU 1 stops the container holding GPU 2. As for any
 trip, check cooling before starting the container again.

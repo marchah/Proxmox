@@ -17,8 +17,9 @@ For each configuration:
    The `split` and `pair` servers give the same text as the one-card f16 reference; a
    `tensor` or q8_0 answer that differs is read and judged.
 2. **Fit.** With every slot holding a 128K-deep request and one image request served, each
-   card's requested VRAM is resident (`vram-residency-sampler.py`): nothing in GTT that the
-   reference does not have. The largest slot count that passes is the configuration's
+   card's requested VRAM is resident (`vram-residency-sampler.py`). llama.cpp's pinned
+   `Vulkan_Host` compute buffer is in GTT by request (2,197 MiB for `split` at 8 slots, see
+   ../README.md#memory) and does not count. The largest slot count that passes is the configuration's
    capacity.
 3. **Speed.** The agent-session `coding` preset with as many concurrent sessions as the
    configuration has slots: aggregate and per-session decode, prefill per depth band, session
@@ -33,8 +34,8 @@ those that pass 1, 2 and 4. Whether to deploy it is decided separately.
 
 | Name | Layout | KV | Slots × tokens | Why |
 | --- | --- | --- | --- | --- |
-| reference | `gpu0` alone | f16 | 1 × 128K | one GPU; the output reference |
-| pair | `gpu0` + `gpu1` | f16 | 1 × 128K per card | one server per card, about twice one card's throughput |
+| reference | `gpu1` alone, and `gpu2` alone once | f16 | 1 × 128K | one GPU; the output reference |
+| pair | `gpu1` + `gpu2` | f16 | 1 × 128K per card | one server per card, about twice one card's throughput |
 | split | `split` (layer) | f16 | 4 and 8 × 128K | one URL; the cards work one after the other |
 | tensor | `tensor` | f16 | 4 and 8 × 128K | one URL with both cards working at once; experimental on Vulkan (#22648, #33341) |
 | q8_0 | the best of pair, split and tensor | q8_0 | twice the f16 slots | q8_0 stopped Qwen3.8-27B's thinking (2026-08-22) and doubled 48K-deep prefill on CT 120 |
@@ -49,7 +50,7 @@ those that pass 1, 2 and 4. Whether to deploy it is decided separately.
   no-speculation control with the same KV type, at one and two concurrent streams and at the
   slot count, quoting acceptance. Scan `--spec-draft-n-max` up from 1 until decode has clearly
   fallen past its peak, then time the best length and its neighbours.
-- The vision encoder stays on the first card (`MMPROJ_OFFLOAD=on`). If a configuration fits
+- The vision encoder stays on the server's first device (`MMPROJ_OFFLOAD=on`), GPU 1 for `split` and `tensor`. If a configuration fits
   only with it on the CPU (`off`), that is reported, with the image encode time.
 
 ## Controls

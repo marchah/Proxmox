@@ -24,12 +24,13 @@ Use component READMEs for deployment commands, defaults, and measurements.
 - [mimo-v26-pro/](pro-v620/mimo-v26-pro/README.md): MiMo-V2.6-Pro-RL model notes, RAM fit
   and test records; not deployed.
 - [ds41/](pro-v620/ds41/README.md): CT 125-128, DeepSeek-V4.1-Flash on Strata's engine,
-  llama.cpp and Project Maya. CT 125 serves on both GPUs; `ds41-host.sh take 125` gives it
-  both cards, `take 126` or `take 127` gives that container GPU 2 alone for an A/B run, and
+  llama.cpp and Project Maya. CT 125 is stopped while CT 130 holds the cards; `ds41-host.sh
+  take 125` gives it both cards, `take 126` or `take 127` gives that container GPU 2 alone for an A/B run, and
   `take 128` gives CT 128 (Maya on two cards) both.
 - [qwen4/](pro-v620/qwen4/README.md): CT 130, Qwen4-35B-A3B (Unsloth UD-Q4_K_XL, vision on)
-  on llama.cpp's Vulkan build for coding agents. `ds41-host.sh take 130` gives it both cards and
-  stops CT 125; `qwen4-layout` picks one server across both cards or one per card.
+  on llama.cpp's Vulkan build for coding agents. It has held both cards since 2026-12-09
+  (`ds41-host.sh take 130`, which stops CT 125); `qwen4-layout` picks one server across both
+  cards or one per card.
 - [bench-runner/](bench-runner/README.md) and [ansible/](ansible/README.md): endpoint
   benchmarks, telemetry and reports.
 - [docker-host/](docker-host/README.md): provisioner for a Debian VM with Docker, Compose and Portainer.
@@ -72,8 +73,8 @@ The ROMED8-2T has two V620s on CPU-direct Gen4 x16 slots:
 
 | PCI address | Workload | Blower |
 | --- | --- | --- |
-| `0000:03:00.0` | CT 125 `strata-deepseek`, with GPU 2, since 2026-12-07; CT 128 for A/B runs, after `ds41-host.sh take 128`; idle during an A/B run on CT 126 or CT 127 | FAN5 |
-| `0000:83:00.0` | CT 125 `strata-deepseek` since 2026-10-31; CT 126, CT 127 or CT 128 for A/B runs, after `ds41-host.sh take 126`, `take 127` or `take 128` | FAN4 |
+| `0000:03:00.0` | CT 130 `qwen4`, with GPU 2, since 2026-12-09; CT 125 `strata-deepseek` after `ds41-host.sh take 125`; CT 128 for A/B runs, after `take 128`; idle during an A/B run on CT 126 or CT 127 | FAN5 |
+| `0000:83:00.0` | CT 130 `qwen4`, with GPU 1, since 2026-12-09; CT 125 after `take 125`; CT 126, CT 127 or CT 128 for A/B runs, after `take 126`, `take 127` or `take 128` | FAN4 |
 
 - The two cards are not interchangeable for measurements: compare a result only with
   others taken on the same card.
@@ -81,11 +82,12 @@ The ROMED8-2T has two V620s on CPU-direct Gen4 x16 slots:
   destination node name. `cardN` numbering can change after hardware/kernel changes;
   follow the recovery procedure in `pro-v620/README.md`.
 - Verify the runtime sees the expected number of devices and the intended cards hold the
-  model: ROCm lists two GPUs in CT 125 or CT 128 and one in CT 126 or CT 127, which `ds41-host.sh take`
-  checks; RADV lists one in a llama.cpp container such as a rebuilt CT 120. CT 120's startup
+  model: ROCm lists two GPUs in CT 125 or CT 128 and one in CT 126 or CT 127, and RADV two in
+  CT 130, which `ds41-host.sh take` checks; RADV lists one in a one-card llama.cpp container such
+  as a rebuilt CT 120. In CT 130 `Vulkan0` is GPU 1 (`0000:03:00.0`). CT 120's startup
   guard catches CPU fallback, but not GTT spill. Read free VRAM and GTT together after a
   real request.
-- No two containers may own the same card. `ds41/ds41-host.sh` gives CT 125 or CT 128 both cards,
+- No two containers may own the same card. `ds41/ds41-host.sh` gives CT 125, CT 128 or CT 130 both cards,
   or CT 126 or CT 127 GPU 2 alone with GPU 1's DRM nodes denied, releases the others, and
   changes passthrough, `onboot` and the watchdog service map together. It refuses while a
   rebuilt CT 120 holds a card it would hand over. `ct120-cutover.sh`, `strata/use-engine.sh`
@@ -114,7 +116,8 @@ The ROMED8-2T has two V620s on CPU-direct Gen4 x16 slots:
 - [gpu-thermal-watchdog/](pro-v620/gpu-thermal-watchdog/README.md) stops the mapped
   service at 102 °C junction / 101 °C memory and leaves it stopped. A trip warrants
   checking cooling before restarting. Keep its map aligned with the owning units: both
-  cards to `125:@container` while CT 125 holds them (`128:@container` while CT 128 does). During
+  cards to `<ct>:@container` for whichever of CT 125, CT 128 or CT 130 holds them
+  (`130:@container` since 2026-12-09). During
   a one-card A/B run GPU 1 is idle with no map entry, so an over-temp GPU 1 stops every mapped
   workload.
 - The watchdog cannot stop a manually launched benchmark. Use an independent

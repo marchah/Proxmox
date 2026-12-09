@@ -6,7 +6,7 @@ set -Eeuo pipefail
 # Vulkan release, for coding agents across both V620s. Runs on the Proxmox HOST as root.
 # It creates the container without a card; ../ds41/ds41-host.sh take 130 gives it both
 # cards, stops whichever container held them and points the thermal watchdog at CT 130.
-# Then `pct exec 130 -- qwen4-layout <split|tensor|pair>` starts a server layout. See
+# Then `pct exec 130 -- /usr/local/bin/qwen4-layout <split|tensor|pair>` starts a server layout. See
 # README.md.
 
 # --- Config (override any via VAR=value) -------------------------------------
@@ -67,7 +67,7 @@ Create CT ${VMID} (${LXC_HOSTNAME}): Qwen4-35B-A3B on llama.cpp ${LLAMACPP_RELEA
 
   ./create-lxc-qwen4.sh             # create, or configure an existing CT ${VMID} in place
   ../ds41/ds41-host.sh take ${VMID}       # both cards to CT ${VMID}; the DeepSeek containers stopped
-  pct exec ${VMID} -- qwen4-layout split  # one server on both cards, :1234
+  pct exec ${VMID} -- /usr/local/bin/qwen4-layout split  # one server on both cards, :1234
 
 Layouts: split (layers across both cards), tensor (tensor split, experimental), pair (one
 server per card, :1235 and :1236), off. Each server's settings are in /etc/qwen4/<name>.env.
@@ -230,7 +230,7 @@ PARALLEL=$5
 CTX_PER_SLOT=131072
 # f16 or q8_0, for K and V both. q8_0 stopped Qwen3.8-27B's thinking (2026-08-22).
 KV_TYPE=f16
-# on: the vision encoder on the first card; off: on the CPU.
+# on: the vision encoder on the server's first device; off: on the CPU.
 MMPROJ_OFFLOAD=on
 # More llama-server flags, quoted: EXTRA_ARGS="--spec-type draft-mtp --spec-draft-n-max 3"
 EXTRA_ARGS=
@@ -238,8 +238,10 @@ EOF
 }
 write_server split 1234 Vulkan0,Vulkan1 layer 8 "One server on both cards, layers split between them."
 write_server tensor 1234 Vulkan0,Vulkan1 tensor 8 "One server on both cards, tensors split between them (experimental)."
-write_server gpu0 1235 Vulkan0 none 1 "One server on the first Vulkan device (layout pair)."
-write_server gpu1 1236 Vulkan1 none 1 "One server on the second Vulkan device (layout pair)."
+# RADV numbers the cards by PCI bus: Vulkan0 is GPU 1 (0000:03:00.0), Vulkan1 is GPU 2
+# (0000:83:00.0), checked on 2026-12-09 against each card's VRAM.
+write_server gpu1 1235 Vulkan0 none 1 "One server on GPU 1, 0000:03:00.0 (layout pair)."
+write_server gpu2 1236 Vulkan1 none 1 "One server on GPU 2, 0000:83:00.0 (layout pair)."
 
 # 5. The server. --fit off: llama.cpp's fit over-commits on RADV and spills silently.
 # --reasoning-format deepseek returns thinking in reasoning_content, which agents replay.
@@ -312,13 +314,13 @@ set -Eeuo pipefail
 case "${1:-}" in
   split) want=(split) ;;
   tensor) want=(tensor) ;;
-  pair) want=(gpu0 gpu1) ;;
+  pair) want=(gpu1 gpu2) ;;
   off) want=() ;;
   *) echo "usage: qwen4-layout <split|tensor|pair|off>" >&2; exit 2 ;;
 esac
-for s in split tensor gpu0 gpu1; do systemctl disable --now "qwen4@${s}" 2>/dev/null || true; done
+for s in split tensor gpu1 gpu2; do systemctl disable --now "qwen4@${s}" 2>/dev/null || true; done
 for s in "${want[@]}"; do systemctl enable --now "qwen4@${s}"; done
-for s in "${want[@]}"; do qwen4-wait-health "${s}"; done
+for s in "${want[@]}"; do /usr/local/bin/qwen4-wait-health "${s}"; done
 EOS
 chmod 755 /usr/local/bin/qwen4-layout
 
@@ -360,7 +362,7 @@ print_summary() {
 CT ${VMID} (${LXC_HOSTNAME}) at ${ip:-<dhcp>}: llama.cpp ${LLAMACPP_RELEASE_TAG} (Vulkan), no card yet.
 Model: ${MODEL_REPO}@${MODEL_REVISION:0:12} ${MODEL_SHARD} + ${MMPROJ_FILE}, served as "${MODEL_ALIAS}"
 Next, on the host:  ../ds41/ds41-host.sh take ${VMID}
-Then:               pct exec ${VMID} -- qwen4-layout split    # http://${ip:-<ip>}:1234/v1
+Then:               pct exec ${VMID} -- /usr/local/bin/qwen4-layout split    # http://${ip:-<ip>}:1234/v1
 EOF
 }
 
