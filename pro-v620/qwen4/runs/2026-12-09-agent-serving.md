@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B: serving coding agents on two cards
 
-Plan committed 2026-12-09 · Run — · Status: planned
+Plan committed 2026-12-09 · Run from 2026-12-09 · Status: part 1 of 5 done; each further part waits for the owner
 
 ## Question
 
@@ -118,18 +118,133 @@ those that pass 1, 2 and 4. Whether to deploy it is decided separately.
 
 ## Environment
 
-Intended at plan time; replaced by `capture-env.sh` output when the run starts.
+Pasted from `capture-env.sh 130 qwen4@<server>` (part 1, 2026-12-09T18:37Z, harness `1387bd40d37b`); the cards from the same script at `2ae2512ad5cc` after part 1, since the first version listed no cards for render-node passthrough.
 
-- llama.cpp `b13101`, `llama-b13101-bin-ubuntu-vulkan-x64.tar.gz` (sha256 `23e72df0…`).
-- Mesa: the kisak PPA's build at install time.
-- Model: `unsloth/Qwen4-35B-A3B-GGUF` at `3260a77d`, UD-Q4_K_XL (two shards) and `mmproj-F16.gguf`.
-- Server flags: `/usr/local/bin/qwen4-serve` from `create-lxc-qwen4.sh`.
-- Both cards at stock 0 mV and a 250 W cap.
+```json
+{
+ "host": {
+  "kernel": "7.0.14-31-pve",
+  "pve_manager": "9.3.1",
+  "pve_firmware": "3.18-9",
+  "cpu": "AMD EPYC 7532 32-Core Processor",
+  "governor": "schedutil",
+  "mem_gib": 504,
+  "dimms": "8 x 64 GB M393A8K40B22-CAE at 3200 MT/s"
+ },
+ "guest": {
+  "vmid": 130,
+  "os": "Ubuntu 24.04 LTS",
+  "kernel": "7.0.14-31-pve",
+  "config": {
+   "cores": "16",
+   "hostname": "qwen4",
+   "memory": "499255",
+   "ostype": "ubuntu",
+   "swap": "0"
+  },
+  "mesa": "26.3.1~kisak3~n",
+  "vulkan_driver": "Mesa 26.3.1 - kisak-mesa PPA",
+  "llamacpp": {
+   "dir": "/opt/llamacpp/llama-b13101",
+   "version": "version: 1.1.1-dev (build 13101, commit 882eca0e0)",
+   "llama_server_sha256": "7f36170c5d7d7bd6ef406be35971bcd38ef9637f3e8283aa2014693ef4d83f20"
+  },
+  "model_files": [
+   {
+    "path": "/models/hf/Qwen4-35B-A3B-GGUF/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+    "bytes": 24719106144
+   },
+   {
+    "path": "/models/hf/Qwen4-35B-A3B-GGUF/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf",
+    "bytes": 11520258240
+   },
+   {
+    "path": "/models/hf/Qwen4-35B-A3B-GGUF/mmproj-F16.gguf",
+    "bytes": 899283200
+   }
+  ]
+ },
+ "cards": [
+  {
+   "pci": "0000:03:00.0",
+   "unique_id": "150e6a6800f84ebe",
+   "vbios": "113-D6030500-100",
+   "vram_total_mib": 30704,
+   "od_vddgfx_offset": "0mV",
+   "power_cap_w": 250,
+   "pcie_link": "16.0GT/s, x16 619Mhz"
+  },
+  {
+   "pci": "0000:83:00.0",
+   "unique_id": "99b104541144b36c",
+   "vbios": "113-D6030500-100",
+   "vram_total_mib": 30704,
+   "od_vddgfx_offset": "0mV",
+   "power_cap_w": 250,
+   "pcie_link": "16.0GT/s, x16 619Mhz"
+  }
+ ]
+}
+```
+
+Server command lines (`server_cmdline`):
+
+- split: `/opt/llamacpp/current/llama-server --model /models/hf/Qwen4-35B-A3B-GGUF/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf --mmproj /models/hf/Qwen4-35B-A3B-GGUF/mmproj-F16.gguf --mmproj-offload --image-max-tokens 8192 --device Vulkan0,Vulkan1 --split-mode layer --n-gpu-layers 99 --fit off --ctx-size 1048576 --parallel 8 --no-kv-unified --cache-type-k f16 --cache-type-v f16 --flash-attn on --batch-size 4096 --ubatch-size 1024 --jinja --reasoning-format deepseek --metrics --alias qwen4-35b-a3b --host 0.0.0.0 --port 1234`
+- tensor: `/opt/llamacpp/current/llama-server --model /models/hf/Qwen4-35B-A3B-GGUF/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf --mmproj /models/hf/Qwen4-35B-A3B-GGUF/mmproj-F16.gguf --mmproj-offload --image-max-tokens 8192 --device Vulkan0,Vulkan1 --split-mode tensor --n-gpu-layers 99 --fit off --ctx-size 1048576 --parallel 8 --no-kv-unified --cache-type-k f16 --cache-type-v f16 --flash-attn on --batch-size 4096 --ubatch-size 1024 --jinja --reasoning-format deepseek --metrics --alias qwen4-35b-a3b --host 0.0.0.0 --port 1234`
+- ref-gpu1, and pair's first server: `/opt/llamacpp/current/llama-server --model /models/hf/Qwen4-35B-A3B-GGUF/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf --mmproj /models/hf/Qwen4-35B-A3B-GGUF/mmproj-F16.gguf --mmproj-offload --image-max-tokens 8192 --device Vulkan0 --split-mode none --n-gpu-layers 99 --fit off --ctx-size 131072 --parallel 1 --no-kv-unified --cache-type-k f16 --cache-type-v f16 --flash-attn on --batch-size 4096 --ubatch-size 1024 --jinja --reasoning-format deepseek --metrics --alias qwen4-35b-a3b --host 0.0.0.0 --port 1235`
+
+The model files' checksums are pinned in `create-lxc-qwen4.sh`, which checked them at download.
 
 ---
 
 ## Results
 
+### Part 1: outputs
+
+Run `20261209-p1-outputs`, harness `1387bd40d37b`, 2026-12-09 18:32 to 19:04 UTC: five probes on
+six servers (`ref-gpu1`, `ref-gpu2`, `pair`'s two, `split` and `tensor`, f16 KV, `split` and
+`tensor` at 8 slots) in three interleaved reps, 90 requests. No thermal-guard trip.
+
+All 90 passed. Every thinking ended, no answer was empty, no text held `////`, every tool call
+parsed, every screenshot answer named `test_expiry`, `tests/test_ttl_cache.py` and line 42, and
+`reasoning_effort: "off"` answered without thinking. Each server gave the same text on all
+three reps.
+
+| Server | Same text as `ref-gpu1` (5 probes) | Decode, code and prose probes, t/s |
+| --- | --- | ---: |
+| `ref-gpu1` (GPU 1) | reference | 76.3–76.5 |
+| `ref-gpu2` (GPU 2) | 5 of 5 | 74.9–75.2 |
+| `pair`, `gpu1` / `gpu2`, both loaded | 5 of 5 each | 76.2–76.7 / 74.9–75.2 |
+| `split` | 0 of 5 | 34.4–34.5 |
+| `tensor` | 0 of 5 | 35.2–37.0 |
+
+The decode column is one request at a time with thinking on, 1,085 to 1,765 generated tokens;
+part 3 measures speed. `split` and `tensor` answers that differ, read:
+
+- **Code** (with and without thinking): each is a correct sort-then-extend `merge_intervals`
+  with three or four pytest tests, one of them for the empty list.
+- **Prose**: 232 to 233 words each, with numbers and one analogy (a bridge, a highway, a
+  water main).
+- **Tool**: `split` makes the reference's two `run_command` calls (`ls && cat
+  tests/test_ttl_cache.py`, then a `find`) after different thinking; `tensor` runs a `find`
+  and then `read_file` on the test file.
+- **Screenshot**: all three give test, file, line, 1 against 0, and blame `size()` counting
+  entries whose TTL has passed or an inverted expiry comparison.
+
+Why `split` and `tensor` differ from one card is not established: they spread the model over
+two devices and also run 8 slots where the one-card servers run 1.
+
+The summary as first written (`probes-summary.md`) hashed tool calls with llama.cpp's random
+call ids and so marked every tool probe as different, the reference's own reps included.
+`probe.py` at `2ae2512ad5cc` hashes names and arguments, and the table above uses it.
+
 ## Deviations
+
+- Part 1's first launch (harness `6f2a086e1ce5`) stopped before any configuration: the runner
+  passed the cards to the thermal guard through a read-only variable, the guard did not start,
+  and the runner restored `split` and exited. Fixed in `1387bd40d37b`; that launch is not
+  counted (`20261209-p1-outputs-aborted-guard`).
+- Added before part 2: `fit` builds its fill text from the staged harness, since
+  `../spec-ab/deep-context.txt` is not tracked and so never staged.
 
 ## Conclusion

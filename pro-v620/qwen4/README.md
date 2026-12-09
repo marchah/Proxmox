@@ -106,4 +106,4 @@ from `terminal-failure.txt` by `render-text.js` on macOS.
 ## Test records
 
 - [2026-12-09 serving agents on two cards](runs/2026-12-09-agent-serving.md): layouts, KV
-  type and slots. Planned.
+  type and slots. Part 1 (outputs) done; the other parts wait for the owner.
