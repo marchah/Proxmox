@@ -62,11 +62,27 @@ those that pass 1, 2 and 4. Whether to deploy it is decided separately.
 
 ## Method
 
-- Stage the harness with `../push-harness.sh` and run `../capture-env.sh 130` before each
-  stage. Each configuration is set in `/etc/qwen4/<server>.env` and started with
-  `qwen4-layout`. Interleave configurations, at least three reps.
-- **Probes:** greedy requests with thinking on, adapted from `../spec-ab/spec-probe.py`:
-  code, prose, a tool call and one screenshot, hashed per configuration.
+- **Parts.** The run goes in five parts, and each starts only on the owner's command:
+  `pro-v620/qwen4/agent-serving-test.sh <part>` from the staged harness, under `systemd-run`.
+  1. `outputs`: the probes on `ref-gpu1`, `ref-gpu2`, `pair`, `split` and `tensor`, f16.
+  2. `fit`: fit and heat, f16: `pair`, `split` and `tensor` at 4 and 8 slots.
+  3. `speed`: the f16 speed stages from CT 200.
+  4. `q8`: q8_0 on the best of pair, split and tensor: probes, fit at twice the slots, speed.
+  5. `spec`: MTP, then DFlash 2, on the settled configuration.
+
+  A part is added to the runner, committed and staged before it starts. Each part refuses to
+  start unless CT 130 holds both cards and no other guest runs. It sets each configuration in
+  `/etc/qwen4/<server>.env`, starts the servers with `systemctl start`, saves
+  `../capture-env.sh 130 qwen4@<server>` once per configuration, and when it ends restores
+  `/etc/qwen4` and starts the servers that were enabled before. Interleave configurations, at
+  least three reps.
+- **Probes:** `pro-v620/qwen4/probe.py`, greedy (temperature 0, top_k 1), no prompt cache, thinking at
+  the model's default: code, prose, a coding-agent turn with `read_file` and `run_command` that
+  must return a parseable call, and the screenshot `pro-v620/qwen4/fixtures/terminal-failure.png`, whose answer
+  must name `test_expiry`, `test_ttl_cache.py` and line 42. A fifth probe, `nothink`, sends the
+  code prompt with `reasoning_effort: "off"` and must answer without thinking (llama.cpp #33743
+  and #33760 report errors with thinking off). Content, thinking and tool-call hashes are
+  compared with `ref-gpu1`'s first rep.
 - **Fit:** fill every slot to 128K with the `coding` preset, send the image probe, and sample
   requested and resident VRAM per card with `../qwen38-flash-next/vram-residency-sampler.py`.
 - **Speed:** `benchmark-agent-session.py` `coding:N` from CT 200 (../../bench-runner/BENCHMARKS.md),
@@ -90,9 +106,10 @@ those that pass 1, 2 and 4. Whether to deploy it is decided separately.
 - `ds41-host.sh take 130` stops CT 125 and turns its autostart off; CT 128 is already
   stopped. No other guest runs on the host. CT 200 runs only as the client.
 - CT 125 stays stopped after the run until the owner decides (`ds41-host.sh take 125`).
-- The watchdog maps both cards to `130:@container`. Run
-  `VMID=130 UNIT=qwen4@<server> ../qwen38-flash-next/thermal-guard.sh` in a separate shell for
-  every stage, since a hand-run benchmark is not a watchdog-mapped unit.
+- The watchdog maps both cards to `130:@container` and stops CT 130 at 102 °C. Each part also
+  runs `../qwen38-flash-next/thermal-guard.sh` at 100 °C on both cards by address (CT 130's
+  passthrough names render nodes, which the guard's `VMID` mode cannot match): a trip kills
+  `llama-server`, the part stops, and the servers stay stopped until cooling is checked.
 
 ## Environment
 

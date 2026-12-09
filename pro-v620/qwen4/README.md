@@ -96,6 +96,13 @@ Qwen Code treats any `qwen4*` model id as having a 1M-token window and, for an i
 }
 ```
 
+## Test tools
+
+`agent-serving-test.sh <part>` runs one part of the agent-serving test on the host, and
+`probe.py` sends its output probes; [the record](runs/2026-12-09-agent-serving.md#method) says
+what each part does. `fixtures/terminal-failure.png` is the image probe's screenshot, rendered
+from `terminal-failure.txt` by `render-text.js` on macOS.
+
 ## Test records
 
 - [2026-12-09 serving agents on two cards](runs/2026-12-09-agent-serving.md): layouts, KV

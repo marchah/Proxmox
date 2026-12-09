@@ -36,13 +36,16 @@ else
 fi
 
 if [ -z "$UNIT" ]; then
-  for u in llamacpp-qwen38fn strata-qwen38fn llamacpp-glm53f maya-glm53f llamacpp-mimo llamacpp llama-swap; do
+  for u in llamacpp-qwen38fn strata-qwen38fn llamacpp-glm53f maya-glm53f llamacpp-mimo llamacpp llama-swap \
+           qwen4@split qwen4@tensor qwen4@gpu1 qwen4@gpu2; do
     if guest "systemctl is-active --quiet $u" 2>/dev/null; then UNIT="$u"; break; fi
   done
 fi
 # Each llama.cpp, Strata and Maya unit's launcher sources /etc/<unit>.env.
 case "$UNIT" in
   llamacpp | llamacpp-* | strata-* | maya-*) ENVFILE="/etc/${UNIT}.env" ;;
+  # CT 130 (../qwen4/): one env file per server; the model is in common.env.
+  qwen4@*)                          ENVFILE="/etc/qwen4/${UNIT#qwen4@}.env" ;;
   *)                                ENVFILE="" ;;
 esac
 
