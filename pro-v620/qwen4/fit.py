@@ -214,7 +214,7 @@ def main() -> int:
     f.add_argument("--url", action="append", required=True)
     f.add_argument("--slots", type=int, required=True, help="concurrent requests per --url")
     f.add_argument("--tokens", type=int, default=130000)
-    f.add_argument("--corpus", default=os.path.join(HERE, "..", "spec-ab", "deep-context.txt"))
+    f.add_argument("--corpus", required=True, help="text to cut the prompts from")
     f.add_argument("--config", required=True)
     f.add_argument("--rep", type=int, required=True)
     f.add_argument("--out", required=True)

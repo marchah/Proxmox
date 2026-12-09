@@ -154,6 +154,11 @@ part_fit() {
   local ip rep entry cfg slots s pci
   local -a servers urls samplers
   ip="$(ct hostname -I | awk '{print $1}')"
+  # The fill text: the staged harness's scripts and docs, so the commit fixes it.
+  local corpus="${RUN_DIR}/corpus.txt" f
+  (cd "${HERE}/.." && find . -type f \( -name '*.sh' -o -name '*.py' -o -name '*.md' \) | LC_ALL=C sort |
+    while read -r f; do printf '\n===== FILE: %s =====\n' "${f#./}"; cat "${f}"; done) >"${corpus}"
+  log "corpus: $(wc -c <"${corpus}") bytes, sha256 $(sha256sum "${corpus}" | cut -c1-16)"
   local -a configs=("pair:gpu1,gpu2:1" "split4:split:4" "split8:split:8" "tensor4:tensor:4" "tensor8:tensor:8")
   for ((rep = 1; rep <= REPS; rep++)); do
     for entry in "${configs[@]}"; do
@@ -183,7 +188,7 @@ part_fit() {
       sleep 5
       urls=()
       for s in "${servers[@]}"; do urls+=(--url "http://${ip}:$(port_of "${s}")"); done
-      python3 "${HERE}/fit.py" fill "${urls[@]}" --slots "${slots}" --config "${cfg}" --rep "${rep}" \
+      python3 "${HERE}/fit.py" fill "${urls[@]}" --slots "${slots}" --corpus "${corpus}" --config "${cfg}" --rep "${rep}" \
         --out "${RUN_DIR}/fill.jsonl" 2>&1 | tee -a "${RUN_DIR}/run.log" \
         || log "rep ${rep} ${cfg}: a fill or the image probe failed"
       sleep 5

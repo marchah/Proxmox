@@ -84,8 +84,8 @@ those that pass 1, 2 and 4. Whether to deploy it is decided separately.
   and #33760 report errors with thinking off). Content, thinking and tool-call hashes are
   compared with `ref-gpu1`'s first rep.
 - **Fit and heat:** `pro-v620/qwen4/fit.py`. Once both junctions are at or under 45 °C (or after
-  300 s), every slot gets a cold 130,000-token request of repository text
-  (`../spec-ab/deep-context.txt`, rotated so no two share a prefix) at once, then the image
+  300 s), every slot gets a cold 130,000-token request of repository text (the staged
+  harness's scripts and docs, rotated so no two share a prefix) at once, then the image
   probe. `../qwen38-flash-next/vram-residency-sampler.py` samples each card's requested and
   resident VRAM, GTT, junction, memory temperature and power every second, and `fit.py bmc` the
   BMC's DIMM temperatures every 10 s. The aggregate cold prefill is recorded too; it is not the
