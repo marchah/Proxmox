@@ -15,7 +15,7 @@ set -Eeuo pipefail
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly HERE
 readonly VMID=130
-readonly CARDS="0000:03:00.0 0000:83:00.0"
+readonly TEST_CARDS="0000:03:00.0 0000:83:00.0"
 readonly SERVERS="split tensor gpu1 gpu2"
 PART="${1:-}"
 RUN_ID="${RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-${PART}}"
@@ -36,7 +36,7 @@ preflight() {
   # ds41-host.sh is the only way cards move; its status names the holder of each card.
   local st
   st="$("${HERE}/../ds41/ds41-host.sh" status 2>&1)"
-  for pci in ${CARDS}; do
+  for pci in ${TEST_CARDS}; do
     grep -qE "${pci} +held by CT ${VMID} " <<<"${st}" || die "CT ${VMID} does not hold ${pci}: run ds41-host.sh take ${VMID}"
   done
   local others
@@ -92,7 +92,7 @@ begin() {
   if [[ -r "${HERE}/../../HARNESS_COMMIT" ]]; then cp "${HERE}/../../HARNESS_COMMIT" "${RUN_DIR}/"; fi
   # CT 130's passthrough names render nodes, not by-path links, so the guard watches both cards
   # by address and kills llama-server from the host; the record's runner stops on the trip file.
-  CARDS="${CARDS}" LIMIT="${GUARD_LIMIT}" PATTERNS="llama-server" LOG="${RUN_DIR}/guard.log" \
+  CARDS="${TEST_CARDS}" LIMIT="${GUARD_LIMIT}" PATTERNS="llama-server" LOG="${RUN_DIR}/guard.log" \
     TRIP_FILE="${RUN_DIR}/THERMAL_TRIP" "${HERE}/../qwen38-flash-next/thermal-guard.sh" &
   GUARD_PID=$!
   sleep 3
