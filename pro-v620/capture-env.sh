@@ -52,6 +52,10 @@ esac
 # Cards: LXC passthrough binds /dev/dri/by-path/pci-<address>-render; a VM lists hostpci.
 if [ "$KIND" = lxc ]; then
   CARDS="$(printf '%s\n' "$CONFIG" | { grep -oE 'pci-0000:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9]' || true; } | sed 's/^pci-//')"
+  # ds41-host.sh passes render nodes by their host name: resolve each to its card's address.
+  for node in $(printf '%s\n' "$CONFIG" | { grep -oE '/dev/dri/renderD[0-9]+' || true; } | sort -u); do
+    CARDS+=$'\n'"$(basename "$(readlink -f "/sys/class/drm/${node##*/}/device")")"
+  done
 else
   CARDS="$(printf '%s\n' "$CONFIG" | sed -nE 's/^hostpci[0-9]+: (0000:)?([0-9a-f]{2}:[0-9a-f]{2})(\.[0-9])?.*/0000:\2.0/p')"
 fi

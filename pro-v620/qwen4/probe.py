@@ -77,6 +77,14 @@ def sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
+def calls_hash(calls: list) -> str | None:
+    """Tool calls by name and arguments; llama.cpp gives each call a random id."""
+    if not calls:
+        return None
+    return sha(json.dumps([[c.get("function", {}).get("name"), c.get("function", {}).get("arguments")]
+                           for c in calls]))
+
+
 def distinct4(text: str) -> float:
     w = text.split()
     grams = [tuple(w[i:i + 4]) for i in range(len(w) - 3)]
@@ -117,7 +125,7 @@ def probe(url: str, name: str) -> dict:
         prompt_tps=t.get("prompt_per_second"), predicted_n=t.get("predicted_n"),
         decode_tps=t.get("predicted_per_second"), content_chars=len(content),
         reasoning_chars=len(reasoning), content_sha=sha(content), reasoning_sha=sha(reasoning),
-        calls_sha=sha(json.dumps(calls, sort_keys=True)) if calls else None,
+        calls_sha=calls_hash(calls),
         distinct4=distinct4(content), reasoning_distinct4=distinct4(reasoning),
         slashes="////" in content or "////" in reasoning, content=content, reasoning=reasoning,
         tool_calls=calls)
@@ -176,6 +184,9 @@ def run(a: argparse.Namespace) -> int:
 
 def summarize(a: argparse.Namespace) -> int:
     rows = [json.loads(line) for line in open(a.summarize, encoding="utf-8") if line.strip()]
+    for r in rows:  # rows written before calls_hash hashed the random call ids too
+        if r.get("tool_calls"):
+            r["calls_sha"] = calls_hash(r["tool_calls"])
     ref = {}
     for r in rows:
         if r["config"] == a.reference and r["rep"] == min(

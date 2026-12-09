@@ -83,8 +83,13 @@ those that pass 1, 2 and 4. Whether to deploy it is decided separately.
   code prompt with `reasoning_effort: "off"` and must answer without thinking (llama.cpp #33743
   and #33760 report errors with thinking off). Content, thinking and tool-call hashes are
   compared with `ref-gpu1`'s first rep.
-- **Fit:** fill every slot to 128K with the `coding` preset, send the image probe, and sample
-  requested and resident VRAM per card with `../qwen38-flash-next/vram-residency-sampler.py`.
+- **Fit and heat:** `pro-v620/qwen4/fit.py`. Once both junctions are at or under 45 °C (or after
+  300 s), every slot gets a cold 130,000-token request of repository text
+  (`../spec-ab/deep-context.txt`, rotated so no two share a prefix) at once, then the image
+  probe. `../qwen38-flash-next/vram-residency-sampler.py` samples each card's requested and
+  resident VRAM, GTT, junction, memory temperature and power every second, and `fit.py bmc` the
+  BMC's DIMM temperatures every 10 s. The aggregate cold prefill is recorded too; it is not the
+  speed result.
 - **Speed:** `benchmark-agent-session.py` `coding:N` from CT 200 (../../bench-runner/BENCHMARKS.md),
   N = slots, plus `llm-bench-sweep concurrency --points 1 2 4 8`. The preset caps replies at
   160 and 512 tokens, which thinking would fill, so the speed stages run the servers with

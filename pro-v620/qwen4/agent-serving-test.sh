@@ -6,7 +6,7 @@
 #   systemd-run --unit qwen4-test-outputs --collect -E HOME=/root \
 #     /root/harness/<sha12>/pro-v620/qwen4/agent-serving-test.sh outputs
 #
-# Parts: outputs (part 1). Each part refuses to start unless CT 130 holds both cards and no
+# Parts: outputs (part 1), fit (part 2). Each part refuses to start unless CT 130 holds both cards and no
 # other guest runs, arms the thermal guard, and on exit, trip or not, stops the test servers,
 # restores /etc/qwen4 and starts the servers that were enabled before. Raw data goes to
 # /root/qwen4-runs/<RUN_ID>/.
@@ -23,12 +23,30 @@ RUN_DIR="/root/qwen4-runs/${RUN_ID}"
 REPS="${REPS:-3}"
 GUARD_LIMIT="${GUARD_LIMIT:-100}"
 
-usage() { echo "usage: agent-serving-test.sh <outputs>" >&2; exit 2; }
+usage() { echo "usage: agent-serving-test.sh <outputs|fit>" >&2; exit 2; }
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" | tee -a "${RUN_DIR}/run.log"; }
 die() { log "ERROR: $*"; exit 1; }
 ct() { pct exec "${VMID}" -- "$@"; }
 port_of() { ct bash -c ". /etc/qwen4/$1.env && echo \"\${PORT}\""; }
 tripped() { [[ -e "${RUN_DIR}/THERMAL_TRIP" ]]; }
+set_env() {  # <server> <key> <value>: one line of /etc/qwen4/<server>.env
+  ct sed -i "s|^$2=.*|$2=$3|" "/etc/qwen4/$1.env"
+}
+# Both cards' junctions at or under COOL_C, or COOL_MAX_S seconds, so every cold fill starts alike.
+cool_down() {
+  local waited=0 hot pci h
+  while ((waited < ${COOL_MAX_S:-300})); do
+    hot=0
+    for pci in ${TEST_CARDS}; do
+      h="$(cat "/sys/bus/pci/devices/${pci}"/hwmon/hwmon*/temp2_input)"
+      ((h / 1000 > ${COOL_C:-45})) && hot=1
+    done
+    ((hot == 0)) && return 0
+    sleep 10
+    waited=$((waited + 10))
+  done
+  log "cool-down: still above ${COOL_C:-45} °C after ${COOL_MAX_S:-300} s; going on"
+}
 
 preflight() {
   [[ $(id -u) -eq 0 ]] || die "run as root on the Proxmox host"
@@ -130,7 +148,55 @@ part_outputs() {
   log "summary: ${RUN_DIR}/probes-summary.md"
 }
 
+# Part 2: every slot filled to 128K cold, then the image probe, f16; residency, card and DIMM
+# temperatures sampled throughout.
+part_fit() {
+  local ip rep entry cfg slots s pci
+  local -a servers urls samplers
+  ip="$(ct hostname -I | awk '{print $1}')"
+  local -a configs=("pair:gpu1,gpu2:1" "split4:split:4" "split8:split:8" "tensor4:tensor:4" "tensor8:tensor:8")
+  for ((rep = 1; rep <= REPS; rep++)); do
+    for entry in "${configs[@]}"; do
+      tripped && die "thermal trip"
+      cfg="${entry%%:*}"
+      slots="${entry##*:}"
+      entry="${entry#*:}"
+      IFS=, read -r -a servers <<<"${entry%%:*}"
+      for s in "${servers[@]}"; do set_env "${s}" PARALLEL "${slots}"; done
+      log "rep ${rep} ${cfg}: starting ${servers[*]} with ${slots} slot(s) each"
+      if ! start_servers "${servers[@]}"; then
+        log "rep ${rep} ${cfg}: a server did not become healthy (journal saved); skipped"
+        continue
+      fi
+      if ((rep == 1)); then
+        "${HERE}/../capture-env.sh" "${VMID}" "qwen4@${servers[0]}" >"${RUN_DIR}/env-${cfg}.json" 2>>"${RUN_DIR}/run.log" || true
+      fi
+      cool_down
+      samplers=()
+      for pci in ${TEST_CARDS}; do
+        python3 "${HERE}/../qwen38-flash-next/vram-residency-sampler.py" --pci "${pci}" \
+          --output "${RUN_DIR}/residency-${cfg}-r${rep}-${pci}.jsonl" &
+        samplers+=($!)
+      done
+      python3 "${HERE}/fit.py" bmc --output "${RUN_DIR}/bmc-${cfg}-r${rep}.jsonl" &
+      samplers+=($!)
+      sleep 5
+      urls=()
+      for s in "${servers[@]}"; do urls+=(--url "http://${ip}:$(port_of "${s}")"); done
+      python3 "${HERE}/fit.py" fill "${urls[@]}" --slots "${slots}" --config "${cfg}" --rep "${rep}" \
+        --out "${RUN_DIR}/fill.jsonl" 2>&1 | tee -a "${RUN_DIR}/run.log" \
+        || log "rep ${rep} ${cfg}: a fill or the image probe failed"
+      sleep 5
+      kill "${samplers[@]}" 2>/dev/null || true
+      wait "${samplers[@]}" 2>/dev/null || true
+    done
+  done
+  python3 "${HERE}/fit.py" summarize --run-dir "${RUN_DIR}" >"${RUN_DIR}/fit-summary.md"
+  log "summary: ${RUN_DIR}/fit-summary.md"
+}
+
 case "${PART}" in
   outputs) begin; part_outputs ;;
+  fit) begin; part_fit ;;
   *) usage ;;
 esac
