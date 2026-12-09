@@ -81,6 +81,12 @@ host read 29,954 MiB of VRAM in use on GPU 1 and 29,071 MiB on GPU 2, of 30,704 
 requested VRAM was resident (`/proc/<pid>/fdinfo`). GPU 1's 2,252 MiB of GTT is the pinned
 `Vulkan_Host` compute buffer, which llama.cpp requests in GTT; it is not spill.
 
+When every slot held a 130K-token prompt and an image request took one of them, the server
+moved the old prompt into its host-RAM prompt cache (3.4 GiB an entry), and each card's GTT
+grew by 1,024 MiB in the `split` and `pair` layouts (95 MiB in `tensor`). It is requested GTT
+with nothing outside VRAM, and it stayed until the server stopped
+([part 2](runs/2026-12-09-agent-serving.md#part-2-fit-and-heat)).
+
 ## Clients
 
 Agents should send each conversation to the same server: llama.cpp reuses a prompt only in the
@@ -106,4 +112,5 @@ from `terminal-failure.txt` by `render-text.js` on macOS.
 ## Test records
 
 - [2026-12-09 serving agents on two cards](runs/2026-12-09-agent-serving.md): layouts, KV
-  type and slots. Part 1 (outputs) done; the other parts wait for the owner.
+  type and slots. Parts 1 (outputs) and 2 (fit and heat) done; the other parts wait for the
+  owner.

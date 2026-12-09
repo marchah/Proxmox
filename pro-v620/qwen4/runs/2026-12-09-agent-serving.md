@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B: serving coding agents on two cards
 
-Plan committed 2026-12-09 · Run from 2026-12-09 · Status: part 1 of 5 done; each further part waits for the owner
+Plan committed 2026-12-09 · Run from 2026-12-09 · Status: parts 1 and 2 of 5 done; each further part waits for the owner
 
 ## Question
 
@@ -238,6 +238,50 @@ The summary as first written (`probes-summary.md`) hashed tool calls with llama.
 call ids and so marked every tool probe as different, the reference's own reps included.
 `probe.py` at `2ae2512ad5cc` hashes names and arguments, and the table above uses it.
 
+### Part 2: fit and heat
+
+Run `20261209-p2-fit`, harness `186e1d143717`, 2026-12-09 19:55 to 22:31 UTC: `pair`, and
+`split` and `tensor` at 4 and 8 slots, f16 KV, in three interleaved reps (15 cells). The fill
+text was 1,887,409 bytes (sha256 `c4ef51250035df53…`). No thermal-guard trip. The runner then
+restored `split` at 8 slots, and its env files matched the copy taken before the run.
+
+All 78 fills reached full depth (129,779 to 129,917 prompt tokens), and all 18 image probes sent
+after them passed. Maximum over the three reps, per card:
+
+| Config | Slots | Outside VRAM, MiB, GPU 1 / GPU 2 | Fits | Prefill, all fills together, t/s | Junction, °C, GPU 1 / GPU 2 | Memory, °C, GPU 1 / GPU 2 | Hottest DIMM, °C |
+| --- | ---: | --- | --- | ---: | --- | --- | ---: |
+| `pair` | 1 per card | 0 / 0 | yes | 2,082–2,099 | 91 / 87 | 78 / 76 | 55 |
+| `split` | 4 | 0 / 0 | yes | 1,435–1,440 | 87 / 84 | 72 / 70 | 55 |
+| `split` | 8 | 0 / 0 | yes | 1,385–1,388 | 88 / 84 | 74 / 70 | 55 |
+| `tensor` | 4 | 0 / 0 | yes | 1,200–1,222 | 90 / 87 | 80 / 76 | 56 |
+| `tensor` | 8 | 1,250 / 0 | no | 1,157–1,180 | 91 / 86 | 80 / 74 | 58 |
+
+Capacity at f16 by the fit criterion, of the slot counts tried: `split` 8, `tensor` 4, `pair` 1
+per card.
+
+- **Prefill** is every fill's prompt tokens divided by the time from sending them to the last
+  reply (32 tokens each), one range over the three reps. It is cold 130K prefill with every
+  slot busy, not the speed result. In `split` at 4 slots, rep 1, the request that finished its
+  prompt first took 90 s for its 32 tokens (0.34 t/s) while the other slots were still filling.
+- **`tensor` at 8 slots does not fit**, the same in all three reps. At the first sample after
+  load, before any request, GPU 1 had 30,581 of 30,704 MiB in use and 971 MiB of its requested
+  VRAM outside VRAM; that rose to 1,250 MiB during the fills. 971 MiB is the size of the vision
+  encoder's compute buffer on `Vulkan0` in `split`'s load log (../README.md#memory). The
+  `tensor` load log at default verbosity does not size buffers, so which buffer is outside is
+  not established. GPU 2 had nothing outside.
+- **Heat.** The hottest junction was 91 °C (GPU 1, `pair` and `tensor` at 8 slots), under the
+  95 °C bar; memory peaked at 80 °C and the hottest DIMM at 58 °C, under 66 °C. Power held at
+  251–254 W against the 250 W limit.
+- **GTT.** In `pair` and `split`, each card's GTT grew by 1,024 MiB, as requested GTT with
+  nothing outside VRAM, at the moment its server took the image request; in `tensor` it grew
+  by 95 MiB. Every slot then held a 130K prompt, so the server gave the image request the
+  least recently used slot, and its log shows the host-RAM prompt cache taking 3.4 GiB entries
+  (`making room for prompt cache entry, removing oldest entry (size = 3428.806 MiB)`). Without
+  the fills, a code request and two image requests on the restored `split` server took GPU 1's
+  GTT from 2,219 to 2,271 MiB and GPU 2's from 15 to 63 MiB, so the 1,024 MiB goes with the
+  slot that held a long prompt rather than with the image; a text request into such a slot was
+  not tried. It stayed allocated until the server stopped.
+
 ## Deviations
 
 - Part 1's first launch (harness `6f2a086e1ce5`) stopped before any configuration: the runner
@@ -246,5 +290,8 @@ call ids and so marked every tool probe as different, the reference's own reps i
   counted (`20261209-p1-outputs-aborted-guard`).
 - Added before part 2: `fit` builds its fill text from the staged harness, since
   `../spec-ab/deep-context.txt` is not tracked and so never staged.
+- Added after part 2: one code and two image probes on the restored live `split` server
+  (`/root/qwen4-runs/20261209-p2-gtt-check/`), reading each card's GTT before and after, to
+  place part 2's GTT growth. All three passed.
 
 ## Conclusion
