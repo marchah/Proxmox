@@ -106,28 +106,33 @@ detects a silent engine, writes a backtrace to `STRATA_HANG_BT` and ends the eng
 ## The cards: `ds41-host.sh`
 
 ```bash
-./ds41-host.sh take <125|126|127|128>   # that container's cards to it
+./ds41-host.sh take <125|126|127|128|130>   # that container's cards to it
 ./ds41-host.sh status
 ```
 
-| Command | Cards | GPU 1's DRM nodes | Watchdog map | ROCm lists |
+| Command | Cards | GPU 1's DRM nodes | Watchdog map | Checked |
 | --- | --- | --- | --- | --- |
-| `take 125`, `take 128` | GPU 2 and GPU 1 | passed in | both cards to `<ct>:@container` | 2 GPUs |
-| `take 126`, `take 127` | GPU 2 | denied | GPU 2 to `<ct>:@container`; GPU 1 idle, no entry | 1 GPU |
+| `take 125`, `take 128` | GPU 2 and GPU 1 | passed in | both cards to `<ct>:@container` | ROCm lists 2 GPUs |
+| `take 130` | GPU 2 and GPU 1 | passed in | both cards to `130:@container` | Vulkan lists 2 discrete GPUs |
+| `take 126`, `take 127` | GPU 2 | denied | GPU 2 to `<ct>:@container`; GPU 1 idle, no entry | ROCm lists 1 GPU |
+
+CT 130 `qwen4` (Qwen4-35B-A3B on llama.cpp's Vulkan build, [../qwen4/](../qwen4/README.md))
+shares the cards with the DeepSeek containers through this script, so one script knows every
+container that can hold them. `take 130` stops CT 125; `take 125` stops CT 130.
 
 CT 125 is the cards' default holder, so `take 125` ends an A/B run on CT 126, CT 127 or CT 128.
 An A/B run gives CT 126 or CT 127 GPU 2 alone, as in their earlier runs, so its results compare
 with those, and with CT 125's one-card runs, not with CT 125 on two cards. CT 128 takes both
 cards, like CT 125 (`TWO_CARD_CTS`), so its runs compare with CT 125's two-card ones.
 
-`take` releases the other DeepSeek containers: stopped, autostart off, 64 GiB, no GPU
+`take` releases the other containers: stopped, autostart off, 64 GiB, no GPU
 entries and no deny rules. It rewrites the thermal watchdog's map for the cards it hands
 over; with GPU 2 alone, it drops a GPU 1 entry naming a DeepSeek container and keeps any
 other, such as a rebuilt CT 120's. It then passes `/dev/kfd` and each card's render and card
 nodes into the container at their real names, GPU 2's first, with the container's own
 `render` and `video` group IDs. A one-card container also gets GPU 1's DRM nodes denied in its
-device cgroup. `take` sets the container's memory and autostart and checks that ROCm lists
-exactly its cards. A container that already holds its cards keeps running: on CT 125's live
+device cgroup. `take` sets the container's memory and autostart and checks that its runtime
+lists exactly its cards: ROCm, or Vulkan for CT 130 (`VULKAN_CTS`). A container that already holds its cards keeps running: on CT 125's live
 setup, `take 125` changes nothing. The released containers can be started by hand for CPU
 work.
 
@@ -146,7 +151,7 @@ It refuses while a rebuilt CT 120 holds a card the container would take: GPU 2, 
 CT 125.
 
 `status` shows each container's cards (`cards: GPU 2 + GPU 1`), device entries, deny rules
-and the GPUs ROCm lists, then each card's holder, watchdog entry, and VRAM and GTT use.
+and the GPUs its runtime lists, then each card's holder, watchdog entry, and VRAM and GTT use.
 
 `ds41-host-test.sh` runs `ds41-host.sh` against a mocked host.
 

@@ -27,6 +27,9 @@ Use component READMEs for deployment commands, defaults, and measurements.
   llama.cpp and Project Maya. CT 125 serves on both GPUs; `ds41-host.sh take 125` gives it
   both cards, `take 126` or `take 127` gives that container GPU 2 alone for an A/B run, and
   `take 128` gives CT 128 (Maya on two cards) both.
+- [qwen4/](pro-v620/qwen4/README.md): CT 130, Qwen4-35B-A3B (Unsloth UD-Q4_K_XL, vision on)
+  on llama.cpp's Vulkan build for coding agents. `ds41-host.sh take 130` gives it both cards and
+  stops CT 125; `qwen4-layout` picks one server across both cards or one per card.
 - [bench-runner/](bench-runner/README.md) and [ansible/](ansible/README.md): endpoint
   benchmarks, telemetry and reports.
 - [docker-host/](docker-host/README.md): provisioner for a Debian VM with Docker, Compose and Portainer.

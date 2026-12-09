@@ -1,23 +1,25 @@
 #!/usr/bin/env bash
-# Hand the V620s to one of the DeepSeek-V4.1-Flash containers (README.md): CT 125
-# ds41-strata (Strata's engine, the one that serves), CT 126 ds41-llama (llama.cpp), CT 127
-# ds41-maya (Project Maya, one card) or CT 128 ds41-maya2 (Project Maya, two cards). Runs on
-# the Proxmox HOST as root, after create-lxc-ds41-engine.sh.
+# Hand the V620s to one of the containers that use them: the DeepSeek-V4.1-Flash containers
+# (README.md), CT 125 ds41-strata (Strata's engine), CT 126 ds41-llama (llama.cpp), CT 127
+# ds41-maya (Project Maya, one card) or CT 128 ds41-maya2 (Project Maya, two cards), and
+# CT 130 qwen4 (Qwen4-35B-A3B on llama.cpp's Vulkan build, ../qwen4/README.md). Runs on the
+# Proxmox HOST as root, after the container's provisioner (create-lxc-ds41-engine.sh,
+# ../qwen4/create-lxc-qwen4.sh).
 #
-#   ./ds41-host.sh take <125|126|127|128>   # that container's cards to it; the other ones stopped
-#                                           # with autostart off. `take 125` ends an A/B run.
+#   ./ds41-host.sh take <125|126|127|128|130>   # that container's cards to it; the other ones
+#                                               # stopped with autostart off
 #   ./ds41-host.sh status
 #
-# CT 125 and CT 128 take both cards (TWO_CARD_CTS): CT 125's Strata config passes `--gpus 0,1`
-# since 2026-12-07, and CT 128's Maya config `--tp 2`. CT 126 and CT 127 take GPU 2
-# (0000:83:00.0) alone, as in their earlier A/B runs, and GPU 1 (0000:03:00.0) is idle meanwhile.
+# CT 125, CT 128 and CT 130 take both cards (TWO_CARD_CTS): CT 125's Strata config passes
+# `--gpus 0,1` since 2026-12-07, CT 128's Maya config `--tp 2`, and CT 130's servers name the
+# Vulkan devices they use. CT 126 and CT 127 take GPU 2 (0000:83:00.0) alone, as in their
+# earlier A/B runs, and GPU 1 (0000:03:00.0) is idle meanwhile.
 #
 # `take` keeps the lab's two invariants, across a host reboot too: no two containers own a
 # card, and the thermal watchdog maps each card to the workload on it.
-# The DeepSeek containers' GPU runs belong to no unit, so the map entry is `<ct>:@container`:
-# a trip stops the whole container. Only the container holding the cards starts at boot. The
-# other ones can still be started by hand for CPU work, without a card and with
-# SHARED_MEMORY_MIB.
+# The map entry is `<ct>:@container`: a trip stops the whole container. Only the container
+# holding the cards starts at boot. The other ones can still be started by hand for CPU work,
+# without a card and with SHARED_MEMORY_MIB.
 #
 # The containers are unprivileged and take their cards through Proxmox device entries. Their
 # device cgroup still allows every device no rule denies, and KFD reports every GPU whose
@@ -27,10 +29,13 @@
 # denies neither.
 set -Eeuo pipefail
 
-readonly DS_CTS="125 126 127 128"
+readonly DS_CTS="125 126 127 128 130"
 # The containers that take both cards; the others take GPU 2 alone. A container's engine
 # config names the GPUs it uses, so a change here goes with a change there.
-readonly TWO_CARD_CTS="125 128"
+readonly TWO_CARD_CTS="125 128 130"
+# The containers whose engine uses Vulkan (RADV) rather than ROCm: `take` counts the GPUs
+# Vulkan lists there, and ROCm's elsewhere.
+readonly VULKAN_CTS="130"
 readonly LXC_CONF_DIR="${LXC_CONF_DIR:-/etc/pve/lxc}"
 readonly CT120_CONF="${CT120_CONF:-${LXC_CONF_DIR}/120.conf}"
 readonly STATE_DIR="${STATE_DIR:-/root/ds41}"
@@ -42,7 +47,7 @@ readonly GPU1_PCI='0000:03:00.0'
 readonly GPU2_PCI='0000:83:00.0'
 # Left to the host after the card holder's limit and every other running guest's.
 readonly HOST_RESERVE_MIB="${HOST_RESERVE_MIB:-16384}"
-# A DeepSeek container's limit without a card, as create-lxc-ds41-engine.sh creates it.
+# A container's limit without a card, as its provisioner creates it.
 readonly SHARED_MEMORY_MIB="${SHARED_MEMORY_MIB:-65536}"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
@@ -58,6 +63,7 @@ map_entry() { current_map | tr ',' '\n' | grep "^$1=" | cut -d= -f2- || true; } 
 conf_of() { echo "${LXC_CONF_DIR}/$1.conf"; }
 holds_gpu() { grep -qE '^dev[0-9]+: /dev/dri/' "$(conf_of "$1")"; }  # <ct>
 two_card() { [[ " ${TWO_CARD_CTS} " == *" $1 "* ]]; }  # <ct>
+vulkan_ct() { [[ " ${VULKAN_CTS} " == *" $1 "* ]]; }  # <ct>
 gpu_name() { if [ "$1" = "$GPU1_PCI" ]; then echo "GPU 1"; else echo "GPU 2"; fi; }  # <pci>
 
 cards_of() {  # <ct>: the PCI addresses of the cards it takes, GPU 2 first
@@ -78,8 +84,8 @@ set_watchdog_map() {  # <map>
   log "watchdog map -> ${want}"
 }
 
-# GPU 1's entry for a workload outside the DeepSeek containers (a rebuilt CT 120), if the
-# map has one. An entry naming a DeepSeek container goes: `take` releases the other ones,
+# GPU 1's entry for a workload outside these containers (a rebuilt CT 120), if the map has
+# one. An entry naming one of them goes: `take` releases the other ones,
 # and a one-card container leaves GPU 1 idle, with no entry.
 gpu1_other_entry() {
   current_map | tr ',' '\n' | grep "^${GPU1_PCI}=" | grep -vE "^${GPU1_PCI}=(${DS_CTS// /|}):" || true
@@ -240,7 +246,18 @@ hip_devices() {  # <ct>: the GPUs ROCm lists for the agent user, on its login PA
     | grep -cE '^[[:space:]]+Name:[[:space:]]+gfx[0-9a-f]+[[:space:]]*$' || true
 }
 
-# A DeepSeek container without a card: stopped, no autostart, the shared memory limit,
+vulkan_devices() {  # <ct>: the discrete GPUs Vulkan lists for the llamacpp user
+  pct exec "$1" -- runuser -u llamacpp -- vulkaninfo --summary 2>/dev/null \
+    | grep -c 'PHYSICAL_DEVICE_TYPE_DISCRETE_GPU' || true
+}
+
+gpus_seen() {  # <ct>: the GPUs its engine's runtime lists
+  if vulkan_ct "$1"; then vulkan_devices "$1"; else hip_devices "$1"; fi
+}
+
+runtime_of() { if vulkan_ct "$1"; then echo Vulkan; else echo ROCm; fi; }  # <ct>
+
+# A container without a card: stopped, no autostart, the shared memory limit,
 # no GPU entries and no deny rules.
 release() {  # <ct>
   ct_exists "$1" || return 0
@@ -255,9 +272,9 @@ release() {  # <ct>
 preflight_take() {  # <ct>
   local ct="$1" pci
   [[ " ${DS_CTS} " == *" ${ct} "* ]] || die "take one of: ${DS_CTS}"
-  ct_exists "$ct" || die "CT ${ct} does not exist; create-lxc-ds41-engine.sh creates it"
+  ct_exists "$ct" || die "CT ${ct} does not exist; its provisioner creates it"
   # CT 120 was removed on 2026-12-07; this catches a rebuilt CT 120 that mounts a card <ct>
-  # takes. A DeepSeek container holding a card is no conflict: `take` releases it.
+  # takes. One of DS_CTS holding a card is no conflict: `take` releases it.
   for pci in $(cards_of "$ct"); do
     if grep -q "pci-${pci}-render" "$CT120_CONF" 2>/dev/null; then
       die "CT 120 holds $(gpu_name "$pci") (${pci}); remove its entries from ${CT120_CONF} first"
@@ -295,8 +312,8 @@ take() {  # <ct>
     stop_ct "$ct"
     start_ct "$ct"
   fi
-  [ "$(hip_devices "$ct")" = "${#cards[@]}" ] \
-    || die "ROCm does not list exactly ${#cards[@]} GPU(s) in CT ${ct}"
+  [ "$(gpus_seen "$ct")" = "${#cards[@]}" ] \
+    || die "$(runtime_of "$ct") does not list exactly ${#cards[@]} GPU(s) in CT ${ct}"
 }
 
 status() {
@@ -307,7 +324,7 @@ status() {
       "$(onboot_of "$ct")" "$(memory_of "$ct")" "$(cards_held "$(conf_of "$ct")")"
     grep -E '^(dev[0-9]+: |lxc.cgroup2.devices.deny: )' "$(conf_of "$ct")" | sed 's/^/  /' || echo "  (no devices)"
     if [ "$(ct_state "$ct")" = running ] && holds_gpu "$ct"; then
-      echo "  ROCm lists $(hip_devices "$ct") GPU(s)"
+      echo "  $(runtime_of "$ct") lists $(gpus_seen "$ct") GPU(s)"
     fi
   done
   echo "--- watchdog map: $(current_map) ---"
@@ -324,6 +341,6 @@ status() {
 case "${1:-status}" in
   take) require_root; take "${2:-}" ;;
   status) ;;
-  *) die "usage: $0 {take <125|126|127|128>|status}" ;;
+  *) die "usage: $0 {take <${DS_CTS// /|}>|status}" ;;
 esac
 status
