@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B: serving coding agents on two cards
 
-Plan committed 2026-12-09 · Run from 2026-12-09 · Status: parts 1 and 2 of 5 done; each further part waits for the owner
+Plan committed 2026-12-09 · Run from 2026-12-09 · Status: parts 1 to 3 of 5 done; each further part waits for the owner
 
 ## Question
 
@@ -288,6 +288,71 @@ per card.
   slot that held a long prompt rather than with the image; a text request into such a slot was
   not tried. It stayed allocated until the server stopped.
 
+### Part 3: speed
+
+Run `20261210-p3-speed-rerun`, harness `a5b7db194869`, 2026-12-10 18:18 to 22:35 UTC, with its
+last cell (`tensor` at 4 slots, rep 3) run again at 22:50 to 23:21 UTC from `d24950e2642b`
+after a power cut (Deviations): `pair`, `split` at 4 and 8 slots and `tensor` at 4, f16,
+thinking off, three interleaved reps (12 cells). Every server passed the no-reasoning check
+before its cell. No thermal-guard trip. The runner then restored `split`, and its env files
+matched the copy taken before the run.
+
+All 1,964 session turns succeeded with no cache misses, and each cell's deepest turn reached
+127,073 to 129,731 tokens. All 864 sweep requests succeeded. Agent sessions, one range over the three
+reps:
+
+| Config | Agents | Session wall, s | Output, all agents, t/s | Decode per turn, median, t/s | Decode by depth, t/s: 0–32K / 32–64K / 64–96K / 96K+ | Prefill, warm turns, t/s | Prefill, first turn, t/s |
+| --- | ---: | ---: | ---: | ---: | --- | ---: | ---: |
+| `pair` | 2, one per card | 245–246 | 57.7–59.9 | 61.5 | 68.5–68.8 / 63.8–64.1 / 59.8–59.9 / 56.7–56.9 | 952–969 | 1,556–1,624 |
+| `split` | 4 | 894–898 | 29.9–31.3 | 9.8–10.9 | 11.2–11.7 / 10.1–10.2 / 9.1–10.0 / 9.2–13.5 | 955–986 | 494–516 |
+| `split` | 8 | 1,656–1,746 | 29.1–30.3 | 4.6–4.8 | 5.6–6.0 / 5.0–5.1 / 4.5–4.6 / 4.3–4.9 | 842–874 | 275–280 |
+| `tensor` | 4 | 1,335–1,494 | 19.0–19.9 | 6.0–6.6 | 6.2–6.7 / 6.2–6.3 / 6.1–6.3 / 5.2–7.6 | 681–710 | 282–377 |
+
+- **Output, all agents** is every session's output tokens divided by the cell's wall time, so
+  it includes the turns' prefill. By the record's criterion, `split` gave 29.9–31.3 t/s at 4
+  agents against `tensor`'s 19.0–19.9, and `split` is the only configuration run at 8 agents
+  (29.1–30.3). `pair` serves 2 agents at 57.7–59.9.
+- **Decode per turn** is each turn's reply tokens over its decode time, with the other
+  sessions' turns, including their ~4.7K-token reads, running on the same server. `split`'s
+  sessions decoded at 9.8–10.9 t/s with 4 agents; the sweep's 4 concurrent short requests on
+  the same server decoded at 23.2–23.4.
+- **Cut at cap.** A turn's reply can end at the preset's cap (160 or 512 tokens): 6–23 turns a
+  cell in `pair`, 40–48 in `split` at 4, 74–89 in `split` at 8 and 31–47 in `tensor`. The table
+  counts them like other turns.
+
+Concurrency sweep, 512-token prompts and 128-token replies, 16 requests a point, one range over
+the three reps. It ran right after each cell's sessions, so every slot still held a long
+session context. `pair` sweeps both servers at once, so its in-flight count is twice each
+server's point; with one slot per server, the requests queue.
+
+| Config | In flight | Output, all requests, t/s | Decode p50, t/s | TTFT p50, s |
+| --- | ---: | ---: | ---: | ---: |
+| `pair` | 2 / 4 / 8 | 106.4–107.3 / 113.0–113.2 / 114.0–114.2 | 74.0–74.9 / 74.6–74.8 / 74.7–74.9 | 0.54 / 2.77–2.80 / 7.30–7.34 |
+| `split` at 4 | 1 / 2 / 4 / 8 | 24.5–26.1 / 22.6–30.7 / 70.3–71.4 / 69.9–70.2 | 34.7 / 12.5–20.6 / 23.2–23.4 / 23.1–23.4 | 0.56–0.57 / 1.00–1.08 / 1.73–1.78 / 9.07–9.13 |
+| `split` at 8 | 1 / 2 / 4 / 8 | 13.6–14.1 / 25.7–30.4 / 32.9–39.0 / 92.5–94.2 | 34.0–34.1 / 12.4–20.6 / 9.6–11.2 / 15.6–15.9 | 0.63–0.67 / 1.04–1.14 / 1.82–1.91 / 2.86–2.90 |
+| `tensor` at 4 | 1 / 2 / 4 / 8 | 9.7–9.8 / 11.7–19.3 / 32.7–33.0 / 32.1–32.5 | 11.7 / 8.0–11.5 / 11.0–11.1 / 11.0 | 1.31–1.33 / 2.19–2.39 / 4.14–4.23 / 19.95–20.28 |
+
+- **`tensor` decodes slower after the sessions.** The first request on the freshly started
+  `tensor` server in rep 3 (the reasoning check, 10 tokens) decoded at 34.3 t/s, like part 1's
+  35.2–37.0. In the sweep, after the sessions, its log shows 91 ms a token (10.9–11.0 t/s) with
+  4 requests at once and 11.7 t/s with one; 518-token prompts took 2.3–3.3 s. `split`'s
+  one-request decode in the sweep (34.0–34.7) matches its part 1 figure (34.4–34.5). The cause
+  is not established.
+- **Two requests at once** on `split` decoded at 12.4–12.5 t/s in four of six cells and 20.6 in
+  the other two, below the 23.1–23.4 at four requests on `split` at 4 slots; not established
+  why.
+
+Heat and power, maximum over the three reps. CT 130's telemetry does not carry card power, so
+the last column is the whole server at the wall, from the Athom power-monitoring plug it is
+plugged into, as Home Assistant recorded it every 10 s:
+
+| Config | Junction, °C, GPU 1 / GPU 2 | Memory, °C, GPU 1 / GPU 2 | Hottest DIMM, °C | Wall, W: mean per cell / max |
+| --- | --- | --- | ---: | --- |
+| `pair` | 88 / 83 | 80 / 76 | 55 | 557–577 / 688 |
+| `split` at 4 | 79 / 76 | 66 / 62 | 54 | 359–360 / 526 |
+| `split` at 8 | 81 / 77 | 68 / 64 | 54 | 356–367 / 556 |
+| `tensor` at 4 | 78 / 76 | 64 / 62 | 53 | 339–346 / 617 |
+
 ## Deviations
 
 - Part 1's first launch (harness `6f2a086e1ce5`) stopped before any configuration: the runner
@@ -307,5 +372,24 @@ per card.
   the runner passed CT 200's id to the telemetry wrapper as a prefix assignment to a
   read-only variable. It restored `split` and exited; that launch is not counted
   (`20261210-p3-speed-aborted-readonly`).
+- Part 3's first run (`20261210-p3-speed`, harness `a5b7db194869`, from 15:15 UTC) lost power
+  in rep 1's `tensor` cell: the server's power-monitoring plug last read 16:35:24 UTC (466 W),
+  and the plug itself restarted when power returned at 18:08 UTC. The owner reset the GFCI
+  outlet the server and its network relay are on. Its three finished cells and the 113
+  `tensor` turns are kept (`20261210-p3-speed-power-loss`), not counted. CT 130 had booted
+  `split` with the test's env; it was restored from the run's copy before the rerun.
+- The rerun started at 18:18 UTC. At 18:18–18:22 UTC the network relay lost its route to the
+  house gateway until its watchdog restarted it; traffic between CT 200 and CT 130 stays on
+  the host, and the BMC samples came every 10 s throughout.
+- The rerun lost power in its last cell, rep 3 `tensor`: last plug reading 22:35:02 UTC
+  (396 W), and the owner reset the same GFCI outlet within about a minute. Both cuts came in
+  `tensor` cells: 2 of the 5 run that day, against none of the 12 others, and none of part 2's
+  six `tensor` cells on 2026-12-09; `tensor` showed the lowest power factor at the plug (0.55,
+  against 0.66–0.79 for the others) at no more draw than `pair`. The cut cell's 40 turns are
+  in the run's `partial/`. The runner gained `CELLS=<config>:<rep>` (`d24950e2642b`), and rep
+  3 `tensor` ran alone into the same run directory, after a cold boot and an idle host instead
+  of after rep 3 `split` at 8 slots.
+- Card power, listed under Telemetry, is not in CT 130's telemetry; part 3 quotes the server's
+  draw at the wall instead.
 
 ## Conclusion
