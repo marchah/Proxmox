@@ -303,5 +303,9 @@ per card.
   CT 200 and the telemetry wrapper run from the same commit as the runner; the speed part's
   details (one suite rep a cell, the `pair` sweep on both servers at once, the reasoning check)
   are in the Method above.
+- Part 3's first launch (harness `11d78a6eb84c`) stopped at its first cell, before any request:
+  the runner passed CT 200's id to the telemetry wrapper as a prefix assignment to a
+  read-only variable. It restored `split` and exited; that launch is not counted
+  (`20261210-p3-speed-aborted-readonly`).
 
 ## Conclusion

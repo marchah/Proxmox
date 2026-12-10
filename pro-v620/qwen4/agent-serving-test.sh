@@ -257,8 +257,8 @@ PY
       cool_down
       log "rep ${rep} ${cfg}: coding:${slots} on ${ids[*]}, then sweep ${points}"
       rc=0
-      # shellcheck disable=SC2097,SC2098  # the wrapper's BENCH_VMID is the runner's own
-      GPU_VMID="${VMID}" BENCH_VMID="${BENCH_VMID}" REQUIRE_TARGET_TELEMETRY=true \
+      # env, not a prefix assignment: BENCH_VMID is read-only here.
+      env GPU_VMID="${VMID}" BENCH_VMID="${BENCH_VMID}" REQUIRE_TARGET_TELEMETRY=true \
         "${HERE}/../../bench-runner/host/run-with-target-telemetry.sh" -- \
         pct exec "${BENCH_VMID}" -- /usr/local/bin/qwen4-speed-cell "${slots}" "${points}" "${targets[@]}" \
         >>"${RUN_DIR}/cells.log" 2>&1 || rc=$?
