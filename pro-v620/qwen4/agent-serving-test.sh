@@ -21,6 +21,9 @@ PART="${1:-}"
 RUN_ID="${RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-${PART}}"
 RUN_DIR="/root/qwen4-runs/${RUN_ID}"
 REPS="${REPS:-3}"
+# speed only: run just these cells, as "<config>:<rep>" words (CELLS="tensor4:3"), to finish a run
+# that was cut short; reuse its RUN_ID so the summary covers every cell.
+CELLS="${CELLS:-}"
 GUARD_LIMIT="${GUARD_LIMIT:-100}"
 readonly BENCH_VMID=200
 # Guests that may run besides CT 130: the speed part's client.
@@ -224,6 +227,7 @@ part_speed() {
     for entry in "${configs[@]}"; do
       tripped && die "thermal trip"
       IFS=: read -r cfg s slots points <<<"${entry}"
+      [[ -z ${CELLS} || " ${CELLS} " == *" ${cfg}:${rep} "* ]] || continue
       IFS=, read -r -a servers <<<"${s}"
       for s in "${servers[@]}"; do
         set_env "${s}" PARALLEL "${slots}"
