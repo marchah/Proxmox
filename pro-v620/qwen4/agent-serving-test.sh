@@ -6,10 +6,10 @@
 #   systemd-run --unit qwen4-test-outputs --collect -E HOME=/root \
 #     /root/harness/<sha12>/pro-v620/qwen4/agent-serving-test.sh outputs
 #
-# Parts: outputs (part 1), fit (part 2). Each part refuses to start unless CT 130 holds both cards and no
-# other guest runs, arms the thermal guard, and on exit, trip or not, stops the test servers,
-# restores /etc/qwen4 and starts the servers that were enabled before. Raw data goes to
-# /root/qwen4-runs/<RUN_ID>/.
+# Parts: outputs (part 1), fit (part 2), speed (part 3). Each part refuses to start unless CT 130
+# holds both cards and no other guest runs (speed allows the bench runner, CT 200), arms the
+# thermal guard, and on exit, trip or not, stops the test servers, restores /etc/qwen4 and
+# starts the servers that were enabled before. Raw data goes to /root/qwen4-runs/<RUN_ID>/.
 set -Eeuo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,8 +22,12 @@ RUN_ID="${RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-${PART}}"
 RUN_DIR="/root/qwen4-runs/${RUN_ID}"
 REPS="${REPS:-3}"
 GUARD_LIMIT="${GUARD_LIMIT:-100}"
+readonly BENCH_VMID=200
+# Guests that may run besides CT 130: the speed part's client.
+ALLOWED_GUESTS=""
+[[ ${PART} == speed ]] && ALLOWED_GUESTS="${BENCH_VMID}"
 
-usage() { echo "usage: agent-serving-test.sh <outputs|fit>" >&2; exit 2; }
+usage() { echo "usage: agent-serving-test.sh <outputs|fit|speed>" >&2; exit 2; }
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" | tee -a "${RUN_DIR}/run.log"; }
 die() { log "ERROR: $*"; exit 1; }
 ct() { pct exec "${VMID}" -- "$@"; }
@@ -58,7 +62,8 @@ preflight() {
     grep -qE "${pci} +held by CT ${VMID} " <<<"${st}" || die "CT ${VMID} does not hold ${pci}: run ds41-host.sh take ${VMID}"
   done
   local others
-  others="$( { pct list | awk -v me="${VMID}" 'NR > 1 && $2 == "running" && $1 != me {print "CT " $1}'
+  others="$( { pct list | awk -v me="${VMID}" -v ok=" ${ALLOWED_GUESTS} " \
+                 'NR > 1 && $2 == "running" && $1 != me && index(ok, " " $1 " ") == 0 {print "CT " $1}'
               qm list | awk 'NR > 1 && $3 == "running" {print "VM " $1}'; } | paste -sd' ' -)"
   [[ -z ${others} ]] || die "other guests are running (${others}); the record needs them off"
 }
@@ -200,8 +205,75 @@ part_fit() {
   log "summary: ${RUN_DIR}/fit-summary.md"
 }
 
+# Part 3: the agent-session coding preset with one session per slot, then the concurrency
+# sweep, from CT 200, thinking off, f16, on the configurations that fit in part 2.
+part_speed() {
+  local ip rep entry cfg slots points s cell rc
+  local -a servers targets ids
+  [[ "$(pct status "${BENCH_VMID}" 2>/dev/null)" == "status: running" ]] \
+    || die "CT ${BENCH_VMID} (bench runner) is not running: build it with bench-runner/create-lxc-bench-runner.sh"
+  ip="$(ct hostname -I | awk '{print $1}')"
+  pct push "${BENCH_VMID}" "${HERE}/speed-cell.sh" /usr/local/bin/qwen4-speed-cell --perms 755
+  # Build the pinned corpus once, so concurrent clients do not race to build it.
+  pct exec "${BENCH_VMID}" -- bash -c 'cd /opt/bench-runner/scripts/benchmarks &&
+    python3 -c "import bench_common as b; b.corpus(\"code\"); b.corpus(\"docs\")"' \
+    || die "CT ${BENCH_VMID} could not build the benchmark corpus"
+  mkdir -p "${RUN_DIR}/results"
+  local -a configs=("pair:gpu1,gpu2:1:1 2 4" "split4:split:4:1 2 4 8" "split8:split:8:1 2 4 8" "tensor4:tensor:4:1 2 4 8")
+  for ((rep = 1; rep <= REPS; rep++)); do
+    for entry in "${configs[@]}"; do
+      tripped && die "thermal trip"
+      IFS=: read -r cfg s slots points <<<"${entry}"
+      IFS=, read -r -a servers <<<"${s}"
+      for s in "${servers[@]}"; do
+        set_env "${s}" PARALLEL "${slots}"
+        set_env "${s}" EXTRA_ARGS '"--reasoning off"'
+      done
+      log "rep ${rep} ${cfg}: starting ${servers[*]} with ${slots} slot(s) each, thinking off"
+      if ! start_servers "${servers[@]}"; then
+        log "rep ${rep} ${cfg}: a server did not become healthy (journal saved); skipped"
+        continue
+      fi
+      targets=()
+      ids=()
+      for s in "${servers[@]}"; do
+        cell="${RUN_ID}-${cfg}-r${rep}"
+        ((${#servers[@]} > 1)) && cell+="-${s}"
+        ids+=("${cell}")
+        targets+=("${cell}=http://${ip}:$(port_of "${s}")/v1")
+        # The speed preset's reply caps assume no thinking.
+        python3 - "http://${ip}:$(port_of "${s}")" <<'PY' || die "rep ${rep} ${cfg}: ${s} still thinks with --reasoning off"
+import json, sys, urllib.request
+body = {"messages": [{"role": "user", "content": "Say hello."}], "max_tokens": 64, "temperature": 0}
+req = urllib.request.Request(sys.argv[1] + "/v1/chat/completions", json.dumps(body).encode(),
+                             {"Content-Type": "application/json"})
+msg = json.load(urllib.request.urlopen(req, timeout=120))["choices"][0]["message"]
+sys.exit(1 if (msg.get("reasoning_content") or "").strip() else 0)
+PY
+      done
+      if ((rep == 1)); then
+        "${HERE}/../capture-env.sh" "${VMID}" "qwen4@${servers[0]}" >"${RUN_DIR}/env-${cfg}.json" 2>>"${RUN_DIR}/run.log" || true
+      fi
+      cool_down
+      log "rep ${rep} ${cfg}: coding:${slots} on ${ids[*]}, then sweep ${points}"
+      rc=0
+      # shellcheck disable=SC2097,SC2098  # the wrapper's BENCH_VMID is the runner's own
+      GPU_VMID="${VMID}" BENCH_VMID="${BENCH_VMID}" REQUIRE_TARGET_TELEMETRY=true \
+        "${HERE}/../../bench-runner/host/run-with-target-telemetry.sh" -- \
+        pct exec "${BENCH_VMID}" -- /usr/local/bin/qwen4-speed-cell "${slots}" "${points}" "${targets[@]}" \
+        >>"${RUN_DIR}/cells.log" 2>&1 || rc=$?
+      ((rc == 0)) || log "rep ${rep} ${cfg}: the cell exited ${rc} (cells.log)"
+      pct exec "${BENCH_VMID}" -- tar -C /results -cf - "${ids[@]}" | tar -xf - -C "${RUN_DIR}/results" \
+        || log "rep ${rep} ${cfg}: could not copy ${ids[*]} from CT ${BENCH_VMID}"
+    done
+  done
+  python3 "${HERE}/speed.py" --run-dir "${RUN_DIR}" --run-id "${RUN_ID}" >"${RUN_DIR}/speed-summary.md"
+  log "summary: ${RUN_DIR}/speed-summary.md"
+}
+
 case "${PART}" in
   outputs) begin; part_outputs ;;
   fit) begin; part_fit ;;
+  speed) begin; part_speed ;;
   *) usage ;;
 esac

@@ -66,12 +66,14 @@ those that pass 1, 2 and 4. Whether to deploy it is decided separately.
   `pro-v620/qwen4/agent-serving-test.sh <part>` from the staged harness, under `systemd-run`.
   1. `outputs`: the probes on `ref-gpu1`, `ref-gpu2`, `pair`, `split` and `tensor`, f16.
   2. `fit`: fit and heat, f16: `pair`, `split` and `tensor` at 4 and 8 slots.
-  3. `speed`: the f16 speed stages from CT 200.
+  3. `speed`: the f16 speed stages from CT 200, on the configurations that fit in part 2:
+     `pair`, `split` at 4 and 8 slots, and `tensor` at 4.
   4. `q8`: q8_0 on the best of pair, split and tensor: probes, fit at twice the slots, speed.
   5. `spec`: MTP, then DFlash 2, on the settled configuration.
 
   A part is added to the runner, committed and staged before it starts. Each part refuses to
-  start unless CT 130 holds both cards and no other guest runs. It sets each configuration in
+  start unless CT 130 holds both cards and no other guest runs (`speed` allows CT 200, its
+  client). It sets each configuration in
   `/etc/qwen4/<server>.env`, starts the servers with `systemctl start`, saves
   `../capture-env.sh 130 qwen4@<server>` once per configuration, and when it ends restores
   `/etc/qwen4` and starts the servers that were enabled before. Interleave configurations, at
@@ -90,21 +92,25 @@ those that pass 1, 2 and 4. Whether to deploy it is decided separately.
   resident VRAM, GTT, junction, memory temperature and power every second, and `fit.py bmc` the
   BMC's DIMM temperatures every 10 s. The aggregate cold prefill is recorded too; it is not the
   speed result.
-- **Speed:** `benchmark-agent-session.py` `coding:N` from CT 200 (../../bench-runner/BENCHMARKS.md),
-  N = slots, plus `llm-bench-sweep concurrency --points 1 2 4 8`. The preset caps replies at
-  160 and 512 tokens, which thinking would fill, so the speed stages run the servers with
-  `EXTRA_ARGS="--reasoning off"`. Speed does not depend on what the tokens say; the probes
-  cover thinking.
+- **Speed:** from CT 200, which `pct list` did not show on 2026-12-09; part 3 rebuilds it with
+  `bench-runner/create-lxc-bench-runner.sh` from the staged harness (`INSTALL_LM_EVAL=0`). In
+  each cell `pro-v620/qwen4/speed-cell.sh` runs the workloads suite with only the agent sessions
+  (../../bench-runner/BENCHMARKS.md), `coding:N` with N = slots and one rep each
+  (`BENCHMARK_RUNS=1`; the interleaved cells give the three reps), then
+  `run-sweep.py --mode concurrency --points 1 2 4 8 --requests 16` (512-token prompts,
+  128-token replies). `pair` runs `coding:1` on both servers at once, then the sweep on both
+  at once at points 1, 2 and 4, so 2, 4 and 8 requests in all. The preset caps replies at 160
+  and 512 tokens, which thinking would fill, so the speed part runs the servers with
+  `EXTRA_ARGS="--reasoning off"` and first checks that a reply carries no reasoning. Speed
+  does not depend on what the tokens say; the probes cover thinking. Each cell starts once
+  both junctions are at or under 45 °C (or after 300 s), as in part 2. `pro-v620/qwen4/speed.py`
+  tabulates each cell: output tokens over wall time for all sessions, per-turn decode by
+  depth band, warm-turn prefill, cache misses and errors, and the sweep.
 - **Telemetry:** `GPU_VMID=130 ../../bench-runner/host/run-with-target-telemetry.sh` for each
   card's power against 250 W, clocks, busy %, junction and memory temperatures, CPU cores in
   use, and the BMC's DIMM temperatures, per phase.
 - Raw data on the host in `/root/qwen4-runs/<run-id>/`; summaries here.
 - Expected duration: about a day.
-
-**Open before the run**
-
-- CT 200 does not exist on the host (`pct list`, 2026-12-09). Rebuild it with
-  `../../bench-runner/create-lxc-bench-runner.sh`, or drive the sessions from another machine.
 
 ## Safety
 
@@ -293,5 +299,9 @@ per card.
 - Added after part 2: one code and two image probes on the restored live `split` server
   (`/root/qwen4-runs/20261209-p2-gtt-check/`), reading each card's GTT before and after, to
   place part 2's GTT growth. All three passed.
+- Added before part 3: `push-harness.sh` stages `bench-runner/` as well as `pro-v620/`, so
+  CT 200 and the telemetry wrapper run from the same commit as the runner; the speed part's
+  details (one suite rep a cell, the `pair` sweep on both servers at once, the reasoning check)
+  are in the Method above.
 
 ## Conclusion
