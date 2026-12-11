@@ -115,5 +115,5 @@ from `terminal-failure.txt` by `render-text.js` on macOS.
 ## Test records
 
 - [2026-12-09 serving agents on two cards](runs/2026-12-09-agent-serving.md): layouts, KV
-  type and slots. Parts 1 (outputs), 2 (fit and heat) and 3 (speed) done; the other parts wait
-  for the owner.
+  type and slots. Parts 1 (outputs), 2 (fit and heat), 3 (speed) and 4 (q8_0 on `split`) done;
+  part 5 (speculative decoding) waits for the owner.

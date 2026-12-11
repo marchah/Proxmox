@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B: serving coding agents on two cards
 
-Plan committed 2026-12-09 · Run from 2026-12-09 · Status: parts 1 to 3 of 5 done; each further part waits for the owner
+Plan committed 2026-12-09 · Run from 2026-12-09 · Status: parts 1 to 4 of 5 done; part 5 waits for the owner
 
 ## Question
 
@@ -352,6 +352,97 @@ plugged into, as Home Assistant recorded it every 10 s:
 | `split` at 4 | 79 / 76 | 66 / 62 | 54 | 359–360 / 526 |
 | `split` at 8 | 81 / 77 | 68 / 64 | 54 | 356–367 / 556 |
 | `tensor` at 4 | 78 / 76 | 64 / 62 | 53 | 339–346 / 617 |
+
+### Part 4: q8_0 on `split`
+
+Run `20261211-p4-q8`, 2026-12-11: the probes and the fit from harness `5d2781d61cb2`, 15:00 to
+17:24 UTC, and the speed cells from `ad27c0b9d259` (`q8-speed`, Deviations), 17:25 to 19:54
+UTC. q8_0 KV on `split`, the layout part 3 ranked first. No thermal-guard trip. After each
+launch the runner restored `split`, and its env files matched the copy taken at the start.
+
+**Probes.** Five probes on `ref-gpu1` (one card, f16), `split` at f16 and `splitq8` (q8_0), both
+at 8 slots, in three interleaved reps, 45 requests. All 45 passed the checks of part 1. Each
+server gave the same text on all three reps, and `ref-gpu1` and `split` at f16 gave part 1's
+text. Every thinking probe at q8_0 ended and answered.
+
+| Server | Same text as `ref-gpu1` (5 probes) | Decode, code and prose probes, t/s |
+| --- | --- | ---: |
+| `ref-gpu1` (GPU 1) | reference | 75.8–76.7 |
+| `split`, f16 | 0 of 5, the same as part 1's `split` | 34.1–34.4 |
+| `splitq8` | 0 of 5 | 33.9–34.1 |
+
+`splitq8` answers, read:
+
+- **Code**: a correct sort-then-extend `merge_intervals` with three pytest tests (the empty
+  list; overlapping and touching intervals; unsorted input with a contained and a one-point
+  interval), whose expected values check out by hand. Without thinking it is also correct,
+  with three tests, but its test block does not import `merge_intervals`.
+- **Prose**: 230 words (`split` at f16: 233), with numbers (8 DDR5-4800 channels, ~230 GB/s,
+  13 cores to saturate them, the roofline formula) and one analogy (highway lanes).
+- **Tool**: two `run_command` calls, as `split` at f16 makes: `ls -la && cat
+  tests/test_ttl_cache.py 2>/dev/null`, then a `find`.
+- **Screenshot**: test, file, line 42, 1 against 0, and blames an inverted or missing expiry
+  comparison.
+
+**Fit at 16 slots.** `split16q8`, two reps (Deviations), the fill text 1,916,798 bytes (sha256
+`5225a1cf7a6bb671…`). Maximum over the reps, per card:
+
+| Config | Slots | Outside VRAM, MiB, GPU 1 / GPU 2 | Fits | Prefill, all fills together, t/s | Junction, °C, GPU 1 / GPU 2 | Memory, °C, GPU 1 / GPU 2 | Hottest DIMM, °C |
+| --- | ---: | --- | --- | ---: | --- | --- | ---: |
+| `split`, q8_0 | 16 | 4,324 / 4,096 | no | 180 | 75 / 66 | 58 / 48 | 55 |
+
+- At the first sample after load, before any request, 4,043 MiB of GPU 1's requested VRAM and
+  4,096 MiB of GPU 2's were outside VRAM; part 2's `split` at 8 slots, f16, had none.
+- In each rep 5 of the 16 cold fills finished within the client's one-hour timeout, at 61–264
+  t/s each and 180 t/s together, against 1,385–1,388 t/s together for `split` at 8 slots, f16.
+  The other 11 timed out. The image probe after them passed in both reps, decoding at 30.7–30.8
+  t/s, with the same answer both times.
+- The server drew 309–310 W on average at the wall during the fills, 498 W at most.
+- Slot counts between 8 and 16 were not tried, and the speed cells did not sample residency.
+
+**Speed.** `split4q8` and `split8q8`, thinking off, three interleaved reps (6 cells). Every
+server passed the no-reasoning check before its cell. All 1,287 session turns succeeded with no
+cache misses, and each cell's deepest turn reached 128,526 to 129,836 tokens. All 384 sweep
+requests succeeded. Agent sessions, one range over the three reps, with part 3's f16 rows:
+
+| Config | Agents | Session wall, s | Output, all agents, t/s | Decode per turn, median, t/s | Decode by depth, t/s: 0–32K / 32–64K / 64–96K / 96K+ | Prefill, warm turns, t/s | Prefill, first turn, t/s |
+| --- | ---: | ---: | ---: | ---: | --- | ---: | ---: |
+| `split`, q8_0 | 4 | 811–891 | 30.9–32.6 | 9.9–10.8 | 11.3–11.7 / 10.0–10.1 / 8.7–9.9 / 9.5–11.8 | 928–950 | 488–500 |
+| `split`, f16 (part 3) | 4 | 894–898 | 29.9–31.3 | 9.8–10.9 | 11.2–11.7 / 10.1–10.2 / 9.1–10.0 / 9.2–13.5 | 955–986 | 494–516 |
+| `split`, q8_0 | 8 | 1,538–1,586 | 31.9–32.9 | 4.9–5.2 | 5.8–5.9 / 5.2 / 4.7–4.8 / 4.9–5.5 | 822–891 | 289–300 |
+| `split`, f16 (part 3) | 8 | 1,656–1,746 | 29.1–30.3 | 4.6–4.8 | 5.6–6.0 / 5.0–5.1 / 4.5–4.6 / 4.3–4.9 | 842–874 | 275–280 |
+
+- At 8 agents, q8_0's sessions finished in 1,538–1,586 s against f16's 1,656–1,746, and output
+  over all agents was 31.9–32.9 t/s against 29.1–30.3. At 4 agents the two ranges overlap
+  (30.9–32.6 against 29.9–31.3), and warm-turn prefill was 928–950 t/s against 955–986.
+- Cut at cap: 34–45 turns a cell at 4 agents and 71–93 at 8 (f16: 40–48 and 74–89).
+- The f16 rows ran the day before, on the same binary, model and settings.
+
+Concurrency sweep, as in part 3:
+
+| Config | In flight | Output, all requests, t/s | Decode p50, t/s | TTFT p50, s |
+| --- | ---: | ---: | ---: | ---: |
+| `split`, q8_0, at 4 | 1 / 2 / 4 / 8 | 28.4–29.1 / 30.3–47.8 / 70.7–71.0 / 70.0–70.7 | 34.3–34.4 / 20.4–28.9 / 23.3–23.4 / 23.3–23.4 | 0.56–0.58 / 0.91–1.05 / 1.72–1.77 / 9.05–9.09 |
+| `split`, q8_0, at 8 | 1 / 2 / 4 / 8 | 19.0–19.1 / 25.6–37.0 / 38.4–69.5 / 91.8–92.9 | 33.6–33.8 / 12.2–28.5 / 11.1–23.0 / 15.5–15.7 | 0.66–0.68 / 0.95–1.11 / 1.81–1.92 / 2.85–3.02 |
+
+- **One request at a time**, decode p50 (33.6–34.4 t/s) and TTFT p50 match f16's, but output
+  over all requests was 28.4–29.1 t/s at 4 slots and 19.0–19.1 at 8, against 24.5–26.1 and
+  13.6–14.1. The difference is in the slowest first tokens: TTFT p95 0.82–0.85 s at 4 slots
+  against f16's 3.34–6.05 s, and 8.92–9.21 s at 8 slots against 15.84–16.04 s. The cause is not
+  established.
+- **Two and four in flight** varied between reps, as in part 3: two requests decoded at 20.4–28.9
+  t/s at 4 slots and 12.2–28.5 at 8; at 8 slots, four requests decoded at 23.0 in rep 3 and 11.1
+  in reps 1 and 2.
+
+Heat and power, maximum over the three reps, read as in part 3:
+
+| Config | Junction, °C, GPU 1 / GPU 2 | Memory, °C, GPU 1 / GPU 2 | Hottest DIMM, °C | Wall, W: mean per cell / max |
+| --- | --- | --- | ---: | --- |
+| `split`, q8_0, at 4 | 79 / 75 | 64 / 62 | 53 | 371–375 / 513 |
+| `split`, q8_0, at 8 | 80 / 77 | 66 / 64 | 54 | 380–389 / 556 |
+
+The mean wall draw was 11–33 W above part 3's f16 cells (359–360 and 356–367 W), on a
+different day.
 
 ## Deviations
 
