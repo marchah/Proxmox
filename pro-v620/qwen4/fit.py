@@ -6,6 +6,7 @@ Runs on the Proxmox host. agent-serving-test.sh calls it three ways:
     fit.py fill --url http://<ip>:1234 --slots 8 --config split8 --rep 1 --out fill.jsonl
     fit.py bmc --output bmc-split8-r1.jsonl          # until SIGTERM
     fit.py summarize --run-dir /root/qwen4-runs/<run>  # Markdown table on stdout
+    fit.py summarize --run-dir ... --require split16q8  # exit 1 unless every rep of it fits
 
 fill sends --slots concurrent requests to each --url, each a distinct --tokens-long prompt of
 repository text (cold: no two share a prefix), so every slot holds a full context, then the
@@ -151,6 +152,7 @@ def summarize(a: argparse.Namespace) -> int:
     print("| Config | Rep | Fills ok | Image ok | Prefill t/s (aggregate) | Card | Outside VRAM, MiB | "
           "GTT growth, MiB | Junction / memory, °C | Power, W | Hottest DIMM, °C | Fits |")
     print("| --- | ---: | --- | --- | ---: | --- | ---: | ---: | --- | ---: | ---: | --- |")
+    verdicts = {}
     for cfg, rep in keys:
         mine = [r for r in rows if r["config"] == cfg and r["rep"] == rep]
         fills = [r for r in mine if r["kind"] == "fill"]
@@ -202,8 +204,12 @@ def summarize(a: argparse.Namespace) -> int:
                 "%.0f" % growth if growth is not None else "-", jmax, mmax, pmax,
                 ("%.0f" % dimm if dimm is not None else "-") if first else "",
                 ("yes" if fits else "**no**") if n == len(cards) - 1 else ""))
+        verdicts[(cfg, rep)] = fits
     print("\nLimits: junction %d °C and DIMM %d °C (the record's heat bar); outside VRAM over %d MiB fails."
           % (JUNCTION_LIMIT_C, DIMM_LIMIT_C, OUTSIDE_MIB))
+    if a.require:
+        mine = [ok for (cfg, _), ok in verdicts.items() if cfg == a.require]
+        return 0 if mine and all(mine) else 1
     return 0
 
 
@@ -224,6 +230,7 @@ def main() -> int:
     s = sub.add_parser("summarize")
     s.add_argument("--run-dir", required=True)
     s.add_argument("--min-prompt", type=int, default=125000)
+    s.add_argument("--require", help="exit 1 unless every rep of this configuration fits")
     a = ap.parse_args()
     return {"fill": fill, "bmc": bmc, "summarize": summarize}[a.cmd](a)
 

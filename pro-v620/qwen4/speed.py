@@ -110,7 +110,7 @@ def main() -> int:
     ap.add_argument("--run-id", required=True)
     a = ap.parse_args()
     cells = load(a.run_dir, a.run_id)
-    order = ["pair", "split4", "split8", "tensor4"]
+    order = ["pair", "split4", "split8", "tensor4", "split4q8", "split8q8", "split16q8"]
     configs = sorted({c for c, _ in cells}, key=lambda c: (order.index(c) if c in order else 99, c))
 
     print("## Agent sessions (coding preset, one session per slot)\n")

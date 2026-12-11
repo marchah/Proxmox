@@ -6,10 +6,11 @@
 #   systemd-run --unit qwen4-test-outputs --collect -E HOME=/root \
 #     /root/harness/<sha12>/pro-v620/qwen4/agent-serving-test.sh outputs
 #
-# Parts: outputs (part 1), fit (part 2), speed (part 3). Each part refuses to start unless CT 130
-# holds both cards and no other guest runs (speed allows the bench runner, CT 200), arms the
-# thermal guard, and on exit, trip or not, stops the test servers, restores /etc/qwen4 and
-# starts the servers that were enabled before. Raw data goes to /root/qwen4-runs/<RUN_ID>/.
+# Parts: outputs (part 1), fit (part 2), speed (part 3), q8 (part 4). Each part refuses to start
+# unless CT 130 holds both cards and no other guest runs (speed and q8 allow the bench runner,
+# CT 200), arms the thermal guard, and on exit, trip or not, stops the test servers, restores
+# /etc/qwen4 and starts the servers that were enabled before. Raw data goes to
+# /root/qwen4-runs/<RUN_ID>/.
 set -Eeuo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -21,16 +22,18 @@ PART="${1:-}"
 RUN_ID="${RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-${PART}}"
 RUN_DIR="/root/qwen4-runs/${RUN_ID}"
 REPS="${REPS:-3}"
-# speed only: run just these cells, as "<config>:<rep>" words (CELLS="tensor4:3"), to finish a run
+# speed cells only: run just these, as "<config>:<rep>" words (CELLS="tensor4:3"), to finish a run
 # that was cut short; reuse its RUN_ID so the summary covers every cell.
 CELLS="${CELLS:-}"
 GUARD_LIMIT="${GUARD_LIMIT:-100}"
 readonly BENCH_VMID=200
-# Guests that may run besides CT 130: the speed part's client.
-ALLOWED_GUESTS=""
-[[ ${PART} == speed ]] && ALLOWED_GUESTS="${BENCH_VMID}"
+# Guests that may run besides CT 130: the speed stages' client.
+case "${PART}" in
+  speed | q8) ALLOWED_GUESTS="${BENCH_VMID}" ;;
+  *) ALLOWED_GUESTS="" ;;
+esac
 
-usage() { echo "usage: agent-serving-test.sh <outputs|fit|speed>" >&2; exit 2; }
+usage() { echo "usage: agent-serving-test.sh <outputs|fit|speed|q8>" >&2; exit 2; }
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" | tee -a "${RUN_DIR}/run.log"; }
 die() { log "ERROR: $*"; exit 1; }
 ct() { pct exec "${VMID}" -- "$@"; }
@@ -126,17 +129,24 @@ begin() {
   log "part ${PART}: run ${RUN_ID}, enabled before: ${ENABLED_BEFORE:-none}"
 }
 
-# Part 1: greedy output probes on each configuration, f16 KV, as provisioned.
-part_outputs() {
-  local ip rep cfg servers s
+# Greedy output probes, REPS interleaved reps, on "<name>:<servers>[:<slots>:<kv>]" configurations;
+# without slots and KV a configuration runs as its env files stand.
+probe_cells() {
+  local ip rep entry cfg s slots kv
+  local -a servers
   ip="$(ct hostname -I | awk '{print $1}')"
-  local -a configs=("ref-gpu1:gpu1" "ref-gpu2:gpu2" "pair:gpu1,gpu2" "split:split" "tensor:tensor")
   for ((rep = 1; rep <= REPS; rep++)); do
-    for entry in "${configs[@]}"; do
+    for entry in "$@"; do
       tripped && die "thermal trip"
-      cfg="${entry%%:*}"
-      IFS=, read -r -a servers <<<"${entry#*:}"
-      log "rep ${rep} ${cfg}: starting ${servers[*]}"
+      IFS=: read -r cfg s slots kv <<<"${entry}"
+      IFS=, read -r -a servers <<<"${s}"
+      if [[ -n ${slots} ]]; then
+        for s in "${servers[@]}"; do
+          set_env "${s}" PARALLEL "${slots}"
+          set_env "${s}" KV_TYPE "${kv}"
+        done
+      fi
+      log "rep ${rep} ${cfg}: starting ${servers[*]}${slots:+ with ${slots} slot(s) each, ${kv} KV}"
       if ! start_servers "${servers[@]}"; then
         log "rep ${rep} ${cfg}: a server did not become healthy (journal saved); skipped"
         continue
@@ -156,27 +166,37 @@ part_outputs() {
   log "summary: ${RUN_DIR}/probes-summary.md"
 }
 
-# Part 2: every slot filled to 128K cold, then the image probe, f16; residency, card and DIMM
-# temperatures sampled throughout.
-part_fit() {
-  local ip rep entry cfg slots s pci
-  local -a servers urls samplers
-  ip="$(ct hostname -I | awk '{print $1}')"
-  # The fill text: the staged harness's scripts and docs, so the commit fixes it.
+# Part 1: greedy output probes on each configuration, f16 KV, as provisioned.
+part_outputs() {
+  probe_cells "ref-gpu1:gpu1" "ref-gpu2:gpu2" "pair:gpu1,gpu2" "split:split" "tensor:tensor"
+}
+
+# The fill text: the staged harness's scripts and docs, so the commit fixes it. Prints its path.
+build_corpus() {
   local corpus="${RUN_DIR}/corpus.txt" f
   (cd "${HERE}/.." && find . -type f \( -name '*.sh' -o -name '*.py' -o -name '*.md' \) | LC_ALL=C sort |
     while read -r f; do printf '\n===== FILE: %s =====\n' "${f#./}"; cat "${f}"; done) >"${corpus}"
-  log "corpus: $(wc -c <"${corpus}") bytes, sha256 $(sha256sum "${corpus}" | cut -c1-16)"
-  local -a configs=("pair:gpu1,gpu2:1" "split4:split:4" "split8:split:8" "tensor4:tensor:4" "tensor8:tensor:8")
+  log "corpus: $(wc -c <"${corpus}") bytes, sha256 $(sha256sum "${corpus}" | cut -c1-16)" >&2
+  echo "${corpus}"
+}
+
+# Every slot filled to 128K cold, then the image probe, on "<name>:<servers>:<slots>[:<kv>]"
+# configurations; residency, card and DIMM temperatures sampled throughout.
+fit_cells() {  # <corpus> <configuration>...
+  local corpus="$1" ip rep entry cfg slots kv s pci
+  local -a servers urls samplers
+  shift
+  ip="$(ct hostname -I | awk '{print $1}')"
   for ((rep = 1; rep <= REPS; rep++)); do
-    for entry in "${configs[@]}"; do
+    for entry in "$@"; do
       tripped && die "thermal trip"
-      cfg="${entry%%:*}"
-      slots="${entry##*:}"
-      entry="${entry#*:}"
-      IFS=, read -r -a servers <<<"${entry%%:*}"
-      for s in "${servers[@]}"; do set_env "${s}" PARALLEL "${slots}"; done
-      log "rep ${rep} ${cfg}: starting ${servers[*]} with ${slots} slot(s) each"
+      IFS=: read -r cfg s slots kv <<<"${entry}"
+      IFS=, read -r -a servers <<<"${s}"
+      for s in "${servers[@]}"; do
+        set_env "${s}" PARALLEL "${slots}"
+        if [[ -n ${kv} ]]; then set_env "${s}" KV_TYPE "${kv}"; fi
+      done
+      log "rep ${rep} ${cfg}: starting ${servers[*]} with ${slots} slot(s) each${kv:+, ${kv} KV}"
       if ! start_servers "${servers[@]}"; then
         log "rep ${rep} ${cfg}: a server did not become healthy (journal saved); skipped"
         continue
@@ -204,36 +224,47 @@ part_fit() {
       wait "${samplers[@]}" 2>/dev/null || true
     done
   done
+}
+
+# Part 2: fit and heat, f16, on every layout at 4 and 8 slots.
+part_fit() {
+  local corpus
+  corpus="$(build_corpus)"
+  fit_cells "${corpus}" "pair:gpu1,gpu2:1" "split4:split:4" "split8:split:8" "tensor4:tensor:4" "tensor8:tensor:8"
   python3 "${HERE}/fit.py" summarize --run-dir "${RUN_DIR}" >"${RUN_DIR}/fit-summary.md"
   log "summary: ${RUN_DIR}/fit-summary.md"
 }
 
-# Part 3: the agent-session coding preset with one session per slot, then the concurrency
-# sweep, from CT 200, thinking off, f16, on the configurations that fit in part 2.
-part_speed() {
-  local ip rep entry cfg slots points s cell rc
-  local -a servers targets ids
+# CT 200 ready for speed cells: running, with the cell script and the pinned corpus.
+speed_prepare() {
   [[ "$(pct status "${BENCH_VMID}" 2>/dev/null)" == "status: running" ]] \
     || die "CT ${BENCH_VMID} (bench runner) is not running: build it with bench-runner/create-lxc-bench-runner.sh"
-  ip="$(ct hostname -I | awk '{print $1}')"
   pct push "${BENCH_VMID}" "${HERE}/speed-cell.sh" /usr/local/bin/qwen4-speed-cell --perms 755
   # Build the pinned corpus once, so concurrent clients do not race to build it.
   pct exec "${BENCH_VMID}" -- bash -c 'cd /opt/bench-runner/scripts/benchmarks &&
     python3 -c "import bench_common as b; b.corpus(\"code\"); b.corpus(\"docs\")"' \
     || die "CT ${BENCH_VMID} could not build the benchmark corpus"
   mkdir -p "${RUN_DIR}/results"
-  local -a configs=("pair:gpu1,gpu2:1:1 2 4" "split4:split:4:1 2 4 8" "split8:split:8:1 2 4 8" "tensor4:tensor:4:1 2 4 8")
+}
+
+# The agent-session coding preset with one session per slot, then the concurrency sweep, from
+# CT 200, thinking off, on "<name>:<servers>:<slots>:<sweep points>[:<kv>]" configurations.
+speed_cells() {
+  local ip rep entry cfg slots points kv s cell rc
+  local -a servers targets ids
+  ip="$(ct hostname -I | awk '{print $1}')"
   for ((rep = 1; rep <= REPS; rep++)); do
-    for entry in "${configs[@]}"; do
+    for entry in "$@"; do
       tripped && die "thermal trip"
-      IFS=: read -r cfg s slots points <<<"${entry}"
+      IFS=: read -r cfg s slots points kv <<<"${entry}"
       [[ -z ${CELLS} || " ${CELLS} " == *" ${cfg}:${rep} "* ]] || continue
       IFS=, read -r -a servers <<<"${s}"
       for s in "${servers[@]}"; do
         set_env "${s}" PARALLEL "${slots}"
         set_env "${s}" EXTRA_ARGS '"--reasoning off"'
+        if [[ -n ${kv} ]]; then set_env "${s}" KV_TYPE "${kv}"; fi
       done
-      log "rep ${rep} ${cfg}: starting ${servers[*]} with ${slots} slot(s) each, thinking off"
+      log "rep ${rep} ${cfg}: starting ${servers[*]} with ${slots} slot(s) each, thinking off${kv:+, ${kv} KV}"
       if ! start_servers "${servers[@]}"; then
         log "rep ${rep} ${cfg}: a server did not become healthy (journal saved); skipped"
         continue
@@ -275,9 +306,37 @@ PY
   log "summary: ${RUN_DIR}/speed-summary.md"
 }
 
+# Part 3: speed, f16, on the configurations that fit in part 2.
+part_speed() {
+  speed_prepare
+  speed_cells "pair:gpu1,gpu2:1:1 2 4" "split4:split:4:1 2 4 8" "split8:split:8:1 2 4 8" "tensor4:tensor:4:1 2 4 8"
+}
+
+# Part 4: q8_0 KV on split, the layout part 3 ranked first. Probes against the one-card f16
+# reference and split at f16; the fit at twice part 2's capacity (16 slots); then speed at 4
+# and 8 slots, and at 16 when every rep of the fit passed.
+part_q8() {
+  local corpus fit_rc=0
+  local -a cells=("split4q8:split:4:1 2 4 8:q8_0" "split8q8:split:8:1 2 4 8:q8_0")
+  speed_prepare
+  probe_cells "ref-gpu1:gpu1:1:f16" "split:split:8:f16" "splitq8:split:8:q8_0"
+  corpus="$(build_corpus)"
+  fit_cells "${corpus}" "split16q8:split:16:q8_0"
+  python3 "${HERE}/fit.py" summarize --run-dir "${RUN_DIR}" --require split16q8 \
+    >"${RUN_DIR}/fit-summary.md" || fit_rc=$?
+  log "summary: ${RUN_DIR}/fit-summary.md"
+  if ((fit_rc == 0)); then
+    cells+=("split16q8:split:16:1 2 4 8 16:q8_0")
+  else
+    log "16 slots at q8_0 did not fit in every rep; speed at 4 and 8 slots only"
+  fi
+  speed_cells "${cells[@]}"
+}
+
 case "${PART}" in
   outputs) begin; part_outputs ;;
   fit) begin; part_fit ;;
   speed) begin; part_speed ;;
+  q8) begin; part_q8 ;;
   *) usage ;;
 esac

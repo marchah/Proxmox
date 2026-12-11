@@ -391,5 +391,12 @@ plugged into, as Home Assistant recorded it every 10 s:
   of after rep 3 `split` at 8 slots.
 - Card power, listed under Telemetry, is not in CT 130's telemetry; part 3 quotes the server's
   draw at the wall instead.
+- Added before part 4: `q8` runs on `split`, the layout part 3 ranked first by the record's
+  criterion. Probes: `ref-gpu1` and `split` at f16 and `splitq8` (q8_0, 8 slots), three
+  interleaved reps, thinking at the model's default. Fit: `split16q8` (16 slots, twice part 2's
+  `split` capacity), three reps. Speed: `split4q8` and `split8q8`, and `split16q8` (sweep up
+  to 16) only when every fit rep passed (`fit.py summarize --require`). The f16 speed it is
+  compared with is part 3's, on the same binary, model and settings; part 4 runs no f16 speed
+  cell.
 
 ## Conclusion
