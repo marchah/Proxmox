@@ -47,13 +47,15 @@ readonly LLAMACPP_SHA256="23e72df0717ae62589f03a8b9e23191dca8ef17d6d7015c733c797
 # Unsloth's UD-Q4_K_XL in two shards: the first holds the model and its MTP head
 # (block 40, 24.72 GB), the second only the n-gram table (`per_layer_token_embd`, IQ4_NL,
 # 11.52 GB), which llama.cpp's default lazy mode reads from disk. The F16 vision projector
-# is 0.90 GB. Bump MODEL_REVISION and the checksums together, from the repo's file list.
+# is 0.90 GB, and the DFlash 2 drafter (`-md`, `--spec-type draft-dflash2`) 0.43 GB. Bump
+# MODEL_REVISION and the checksums together, from the repo's file list.
 readonly MODEL_REPO="unsloth/Qwen4-35B-A3B-GGUF"
 readonly MODEL_REVISION="3260a77d6f04ad2a5b227b1915b6a1d148140fad"
 readonly MODEL_FILES=(
   "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf df7f699db92f4950ec820c89925eb40d912ea6a4c3f0388610b37ffe8a9421e6"
   "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf 419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
   "mmproj-F16.gguf 3805de49141d2695d7d399ec67766b9f9d9b5f7b00050c1f3e78b3793be77ac6"
+  "MTP/dflash-Qwen4-35B-A3B-Q8_0.gguf 641fb7844ce537112ac48b6a73d24dc5069eddb206e8a4f9e2fe21511640546c"
 )
 readonly MODEL_SUBDIR="hf/${MODEL_REPO#*/}"
 readonly MODEL_SHARD="UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"

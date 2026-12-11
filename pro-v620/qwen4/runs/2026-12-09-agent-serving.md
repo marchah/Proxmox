@@ -494,5 +494,19 @@ different day.
   the client's one hour; rep 2 showed the same shortfall at load. The runner gained `q8-speed`,
   which runs part 4's speed alone into the same run directory, so the fit summary covers two
   reps.
+- Added before part 5: `spec` runs on `split` at 8 slots with q8_0 KV, which part 4 ranked first
+  by the record's criterion, as the owner chose on 2026-12-11. The DFlash 2 drafter
+  (`MTP/dflash-Qwen4-35B-A3B-Q8_0.gguf`, 0.43 GB, block size 8) was downloaded at the pinned
+  revision and added to `create-lxc-qwen4.sh`; it runs with `-md`, `--spec-type draft-dflash2`
+  and q8_0 drafter KV. MTP runs from the model file with `--spec-type draft-mtp`.
+  `pro-v620/qwen4/spec.py` sends, thinking off, 512 output tokens and no prompt cache: code,
+  prose and JSON prompts one at a time, greedy and with the GGUF's sampling; two at once per
+  class; and, when timing, cold 16K and 64K contexts. The scan runs each draft length from 1,
+  one rep each, until two lengths in a row score under 95% of the best (the score is the mean
+  one-request decode), or to 8. Timing runs the control (`nospec`) and each drafter's best
+  length and its neighbours in three interleaved reps, the order rotated each rep, each with
+  the five output probes (thinking on) compared with `nospec`. Speed runs the agent sessions
+  and sweep at 8 slots for `nospec` and each drafter's best timed length, three reps. Every
+  arm and speed cell samples residency. Expected duration: about nine hours.
 
 ## Conclusion

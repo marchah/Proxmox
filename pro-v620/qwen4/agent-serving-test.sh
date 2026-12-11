@@ -6,8 +6,8 @@
 #   systemd-run --unit qwen4-test-outputs --collect -E HOME=/root \
 #     /root/harness/<sha12>/pro-v620/qwen4/agent-serving-test.sh outputs
 #
-# Parts: outputs (part 1), fit (part 2), speed (part 3), q8 (part 4); q8-speed runs part 4's
-# speed alone. Each part refuses to start unless CT 130 holds both cards and no other guest runs
+# Parts: outputs (part 1), fit (part 2), speed (part 3), q8 (part 4), spec (part 5); q8-speed
+# runs part 4's speed alone. Each part refuses to start unless CT 130 holds both cards and no other guest runs
 # (the speed parts allow the bench runner, CT 200), arms the thermal guard, and on exit, trip or
 # not, stops the test servers, restores /etc/qwen4 and starts the servers that were enabled
 # before. Raw data goes to /root/qwen4-runs/<RUN_ID>/.
@@ -29,11 +29,11 @@ GUARD_LIMIT="${GUARD_LIMIT:-100}"
 readonly BENCH_VMID=200
 # Guests that may run besides CT 130: the speed stages' client.
 case "${PART}" in
-  speed | q8 | q8-speed) ALLOWED_GUESTS="${BENCH_VMID}" ;;
+  speed | q8 | q8-speed | spec) ALLOWED_GUESTS="${BENCH_VMID}" ;;
   *) ALLOWED_GUESTS="" ;;
 esac
 
-usage() { echo "usage: agent-serving-test.sh <outputs|fit|speed|q8|q8-speed>" >&2; exit 2; }
+usage() { echo "usage: agent-serving-test.sh <outputs|fit|speed|q8|q8-speed|spec>" >&2; exit 2; }
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" | tee -a "${RUN_DIR}/run.log"; }
 die() { log "ERROR: $*"; exit 1; }
 ct() { pct exec "${VMID}" -- "$@"; }
@@ -248,23 +248,24 @@ speed_prepare() {
 }
 
 # The agent-session coding preset with one session per slot, then the concurrency sweep, from
-# CT 200, thinking off, on "<name>:<servers>:<slots>:<sweep points>[:<kv>]" configurations.
+# CT 200, thinking off, on "<name>:<servers>:<slots>:<sweep points>[:<kv>[:<llama-server flags>]]"
+# configurations; residency sampled throughout.
 speed_cells() {
-  local ip rep entry cfg slots points kv s cell rc
-  local -a servers targets ids
+  local ip rep entry cfg slots points kv extra s cell rc pci
+  local -a servers targets ids samplers
   ip="$(ct hostname -I | awk '{print $1}')"
   for ((rep = 1; rep <= REPS; rep++)); do
     for entry in "$@"; do
       tripped && die "thermal trip"
-      IFS=: read -r cfg s slots points kv <<<"${entry}"
+      IFS=: read -r cfg s slots points kv extra <<<"${entry}"
       [[ -z ${CELLS} || " ${CELLS} " == *" ${cfg}:${rep} "* ]] || continue
       IFS=, read -r -a servers <<<"${s}"
       for s in "${servers[@]}"; do
         set_env "${s}" PARALLEL "${slots}"
-        set_env "${s}" EXTRA_ARGS '"--reasoning off"'
+        set_env "${s}" EXTRA_ARGS "\"--reasoning off${extra:+ ${extra}}\""
         if [[ -n ${kv} ]]; then set_env "${s}" KV_TYPE "${kv}"; fi
       done
-      log "rep ${rep} ${cfg}: starting ${servers[*]} with ${slots} slot(s) each, thinking off${kv:+, ${kv} KV}"
+      log "rep ${rep} ${cfg}: starting ${servers[*]} with ${slots} slot(s) each, thinking off${kv:+, ${kv} KV}${extra:+, ${extra}}"
       if ! start_servers "${servers[@]}"; then
         log "rep ${rep} ${cfg}: a server did not become healthy (journal saved); skipped"
         continue
@@ -290,6 +291,12 @@ PY
         "${HERE}/../capture-env.sh" "${VMID}" "qwen4@${servers[0]}" >"${RUN_DIR}/env-${cfg}.json" 2>>"${RUN_DIR}/run.log" || true
       fi
       cool_down
+      samplers=()
+      for pci in ${TEST_CARDS}; do
+        python3 "${HERE}/../qwen38-flash-next/vram-residency-sampler.py" --pci "${pci}" \
+          --output "${RUN_DIR}/residency-speed-${cfg}-r${rep}-${pci}.jsonl" &
+        samplers+=($!)
+      done
       log "rep ${rep} ${cfg}: coding:${slots} on ${ids[*]}, then sweep ${points}"
       rc=0
       # env, not a prefix assignment: BENCH_VMID is read-only here.
@@ -298,6 +305,8 @@ PY
         pct exec "${BENCH_VMID}" -- /usr/local/bin/qwen4-speed-cell "${slots}" "${points}" "${targets[@]}" \
         >>"${RUN_DIR}/cells.log" 2>&1 || rc=$?
       ((rc == 0)) || log "rep ${rep} ${cfg}: the cell exited ${rc} (cells.log)"
+      kill "${samplers[@]}" 2>/dev/null || true
+      wait "${samplers[@]}" 2>/dev/null || true
       pct exec "${BENCH_VMID}" -- tar -C /results -cf - "${ids[@]}" | tar -xf - -C "${RUN_DIR}/results" \
         || log "rep ${rep} ${cfg}: could not copy ${ids[*]} from CT ${BENCH_VMID}"
     done
@@ -339,6 +348,112 @@ q8_speed() {
   speed_cells "${cells[@]}"
 }
 
+# Part 5: speculative decoding on the settled configuration, split at 8 slots with q8_0 KV.
+# The drafters: the model's own MTP head, and the DFlash 2 drafter from the model repo.
+readonly SPEC_SLOTS=8 SPEC_MAX=8
+SPEC_CORPUS=""
+SCAN_BEST=0
+declare -A SPEC_FLAGS=()
+
+# One arm: load split with these flags, sample residency, and at the time stage send the
+# output probes; then spec.py's pass.
+spec_arm() {  # <scan|time> <arm> <rep> [<llama-server flags>]
+  local stage="$1" arm="$2" rep="$3" extra="${4:-}" url pci
+  local -a samplers=()
+  set_env split PARALLEL "${SPEC_SLOTS}"
+  set_env split KV_TYPE q8_0
+  set_env split EXTRA_ARGS "\"${extra}\""
+  log "${stage} rep ${rep} ${arm}: starting split with ${SPEC_SLOTS} slots, q8_0 KV${extra:+, ${extra}}"
+  if ! start_servers split; then
+    log "${stage} rep ${rep} ${arm}: the server did not become healthy (journal saved)"
+    return 1
+  fi
+  if [[ ${stage} == time ]] && ((rep == 1)); then
+    "${HERE}/../capture-env.sh" "${VMID}" "qwen4@split" >"${RUN_DIR}/env-${arm}.json" 2>>"${RUN_DIR}/run.log" || true
+  fi
+  cool_down
+  for pci in ${TEST_CARDS}; do
+    python3 "${HERE}/../qwen38-flash-next/vram-residency-sampler.py" --pci "${pci}" \
+      --output "${RUN_DIR}/residency-${stage}-${arm}-r${rep}-${pci}.jsonl" &
+    samplers+=($!)
+  done
+  sleep 5
+  url="http://$(ct hostname -I | awk '{print $1}'):$(port_of split)"
+  if [[ ${stage} == time ]]; then
+    python3 "${HERE}/probe.py" --url "${url}" --config "${arm}" --rep "${rep}" --out "${RUN_DIR}/probes.jsonl" \
+      2>&1 | tee -a "${RUN_DIR}/run.log" || log "${stage} rep ${rep} ${arm}: the probes did not finish"
+  fi
+  python3 "${HERE}/spec.py" pass --url "${url}" --arm "${arm}" --stage "${stage}" --rep "${rep}" \
+    --corpus "${SPEC_CORPUS}" --out "${RUN_DIR}/spec.jsonl" 2>&1 | tee -a "${RUN_DIR}/run.log" \
+    || log "${stage} rep ${rep} ${arm}: a request failed"
+  kill "${samplers[@]}" 2>/dev/null || true
+  wait "${samplers[@]}" 2>/dev/null || true
+}
+
+# One drafter's draft length from 1, one rep each, until spec.py next says stop (two lengths
+# in a row under 95% of the best score, or SPEC_MAX); sets SCAN_BEST, 0 when none ran.
+spec_scan() {  # <prefix> <flags>
+  local prefix="$1" flags="$2" n verdict
+  SCAN_BEST=0
+  for ((n = 1; n <= SPEC_MAX; n++)); do
+    tripped && die "thermal trip"
+    SPEC_FLAGS["${prefix}${n}"]="${flags} --spec-draft-n-max ${n}"
+    spec_arm scan "${prefix}${n}" 1 "${SPEC_FLAGS["${prefix}${n}"]}" || break
+    verdict="$(python3 "${HERE}/spec.py" next --file "${RUN_DIR}/spec.jsonl" --prefix "${prefix}" --max "${SPEC_MAX}")"
+    SCAN_BEST="${verdict#* }"
+    [[ ${verdict%% *} == stop ]] && break
+  done
+  log "scan ${prefix}: best length ${SCAN_BEST}"
+}
+
+part_spec() {
+  local dir rep i k arm prefix n
+  local -a arms=(nospec) cells=()
+  speed_prepare
+  SPEC_CORPUS="$(build_corpus)"
+  # The model's folder inside CT 130; MODEL_PATH expands there.
+  # shellcheck disable=SC2016
+  dir="$(ct bash -c '. /etc/qwen4/common.env && dirname "$(dirname "${MODEL_PATH}")"')"
+  ct test -s "${dir}/MTP/dflash-Qwen4-35B-A3B-Q8_0.gguf" || die "no DFlash 2 drafter in ${dir}/MTP: run create-lxc-qwen4.sh"
+  SPEC_FLAGS[nospec]=""
+  # 1. The scans, one rep each: the control, then each drafter.
+  spec_arm scan nospec 1 || die "the control did not start"
+  for prefix in mtp dflash; do
+    case "${prefix}" in
+      mtp) spec_scan mtp "--spec-type draft-mtp" ;;
+      dflash) spec_scan dflash "--spec-type draft-dflash2 -md ${dir}/MTP/dflash-Qwen4-35B-A3B-Q8_0.gguf -ctkd q8_0 -ctvd q8_0" ;;
+    esac
+    for n in $((SCAN_BEST - 1)) "${SCAN_BEST}" $((SCAN_BEST + 1)); do
+      if ((SCAN_BEST > 0 && n >= 1 && n <= SPEC_MAX)) && [[ -n ${SPEC_FLAGS["${prefix}${n}"]+set} ]]; then
+        arms+=("${prefix}${n}")
+      fi
+    done
+  done
+  python3 "${HERE}/spec.py" summarize --run-dir "${RUN_DIR}" >"${RUN_DIR}/spec-summary.md"
+  # 2. Timing: the control and each drafter's best length and its neighbours, REPS interleaved
+  # reps, the order rotated by one each rep.
+  log "timing: ${arms[*]}"
+  k=${#arms[@]}
+  for ((rep = 1; rep <= REPS; rep++)); do
+    for ((i = 0; i < k; i++)); do
+      tripped && die "thermal trip"
+      arm="${arms[(i + rep - 1) % k]}"
+      spec_arm time "${arm}" "${rep}" "${SPEC_FLAGS["${arm}"]}" || true
+    done
+  done
+  python3 "${HERE}/spec.py" summarize --run-dir "${RUN_DIR}" >"${RUN_DIR}/spec-summary.md"
+  python3 "${HERE}/probe.py" --summarize "${RUN_DIR}/probes.jsonl" --reference nospec >"${RUN_DIR}/probes-summary.md"
+  log "summaries: ${RUN_DIR}/spec-summary.md, ${RUN_DIR}/probes-summary.md"
+  # 3. Speed at the slot count: the control and each drafter's best timed length.
+  cells=("nospec:split:${SPEC_SLOTS}:1 2 4 8:q8_0")
+  for prefix in mtp dflash; do
+    arm="$(python3 "${HERE}/spec.py" best --file "${RUN_DIR}/spec.jsonl" --prefix "${prefix}")"
+    if [[ -n ${arm} ]]; then cells+=("${arm}:split:${SPEC_SLOTS}:1 2 4 8:q8_0:${SPEC_FLAGS["${arm}"]}"); fi
+  done
+  speed_cells "${cells[@]}"
+  python3 "${HERE}/spec.py" summarize --run-dir "${RUN_DIR}" >"${RUN_DIR}/spec-summary.md"
+}
+
 case "${PART}" in
   outputs) begin; part_outputs ;;
   fit) begin; part_fit ;;
@@ -347,5 +462,6 @@ case "${PART}" in
   q8-speed)
     [[ -s "${RUN_DIR}/fill.jsonl" ]] || { echo "no fit in ${RUN_DIR}: pass the part 4 run's RUN_ID" >&2; exit 1; }
     begin; speed_prepare; q8_speed ;;
+  spec) begin; part_spec ;;
   *) usage ;;
 esac

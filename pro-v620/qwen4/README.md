@@ -20,13 +20,15 @@ token for keys and values plus 5 KiB for the sparse-attention indexer's keys ([M
 Notes, benchmarks and open llama.cpp bugs: the knowledge base's
 `local-ai-models/qwen4-35b-a3b.md`.
 
-Unsloth's UD-Q4_K_XL is two files, read from their headers on 2026-12-09:
+Unsloth's UD-Q4_K_XL is two files, read from their headers on 2026-12-09, and the speculative
+drafter is a third:
 
 | File | Holds | Size |
 | --- | --- | ---: |
 | `-00001-of-00002` | the model and its MTP head (block 40): experts Q4_K/Q5_K (gate, up) and Q5_K/Q6_K (down), attention Q8_0 | 24.72 GB |
 | `-00002-of-00002` | the n-gram table `per_layer_token_embd` only, IQ4_NL; llama.cpp's default lazy mode reads it from disk | 11.52 GB |
 | `mmproj-F16.gguf` | the vision projector | 0.90 GB |
+| `MTP/dflash-Qwen4-35B-A3B-Q8_0.gguf` | the DFlash 2 drafter (RadixArk's, converted by Unsloth): 5 layers, block size 8, a 2,048-token sliding window | 0.43 GB |
 
 ## Deploy
 
@@ -105,12 +107,13 @@ Qwen Code treats any `qwen4*` model id as having a 1M-token window and, for an i
 ## Test tools
 
 `agent-serving-test.sh <part>` runs one part of the agent-serving test on the host.
-`probe.py` sends its output probes, `fit.py` its 128K fills, and `speed-cell.sh` runs a speed
-cell inside CT 200; `fit.py summarize` and `speed.py` tabulate the fits and speed cells.
-`CELLS=<config>:<rep>` reruns single speed cells into a run cut short, and part `q8-speed`, with
-part 4's `RUN_ID`, runs that part's speed after a fit stopped early. [The
-record](runs/2026-12-09-agent-serving.md#method) says what each part does. `fixtures/terminal-failure.png` is the image probe's screenshot, rendered
-from `terminal-failure.txt` by `render-text.js` on macOS.
+`probe.py` sends its output probes, `fit.py` its 128K fills, `spec.py` the speculative decoding
+passes, and `speed-cell.sh` runs a speed cell inside CT 200; `fit.py summarize`, `spec.py
+summarize` and `speed.py` tabulate them. `CELLS=<config>:<rep>` reruns single speed cells into a
+run cut short, and part `q8-speed`, with part 4's `RUN_ID`, runs that part's speed after a fit
+stopped early. [The record](runs/2026-12-09-agent-serving.md#method) says what each part does.
+`fixtures/terminal-failure.png` is the image probe's screenshot, rendered from
+`terminal-failure.txt` by `render-text.js` on macOS.
 
 ## Test records
 
