@@ -6,11 +6,11 @@
 #   systemd-run --unit qwen4-test-outputs --collect -E HOME=/root \
 #     /root/harness/<sha12>/pro-v620/qwen4/agent-serving-test.sh outputs
 #
-# Parts: outputs (part 1), fit (part 2), speed (part 3), q8 (part 4). Each part refuses to start
-# unless CT 130 holds both cards and no other guest runs (speed and q8 allow the bench runner,
-# CT 200), arms the thermal guard, and on exit, trip or not, stops the test servers, restores
-# /etc/qwen4 and starts the servers that were enabled before. Raw data goes to
-# /root/qwen4-runs/<RUN_ID>/.
+# Parts: outputs (part 1), fit (part 2), speed (part 3), q8 (part 4); q8-speed runs part 4's
+# speed alone. Each part refuses to start unless CT 130 holds both cards and no other guest runs
+# (the speed parts allow the bench runner, CT 200), arms the thermal guard, and on exit, trip or
+# not, stops the test servers, restores /etc/qwen4 and starts the servers that were enabled
+# before. Raw data goes to /root/qwen4-runs/<RUN_ID>/.
 set -Eeuo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -29,11 +29,11 @@ GUARD_LIMIT="${GUARD_LIMIT:-100}"
 readonly BENCH_VMID=200
 # Guests that may run besides CT 130: the speed stages' client.
 case "${PART}" in
-  speed | q8) ALLOWED_GUESTS="${BENCH_VMID}" ;;
+  speed | q8 | q8-speed) ALLOWED_GUESTS="${BENCH_VMID}" ;;
   *) ALLOWED_GUESTS="" ;;
 esac
 
-usage() { echo "usage: agent-serving-test.sh <outputs|fit|speed|q8>" >&2; exit 2; }
+usage() { echo "usage: agent-serving-test.sh <outputs|fit|speed|q8|q8-speed>" >&2; exit 2; }
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" | tee -a "${RUN_DIR}/run.log"; }
 die() { log "ERROR: $*"; exit 1; }
 ct() { pct exec "${VMID}" -- "$@"; }
@@ -313,15 +313,21 @@ part_speed() {
 }
 
 # Part 4: q8_0 KV on split, the layout part 3 ranked first. Probes against the one-card f16
-# reference and split at f16; the fit at twice part 2's capacity (16 slots); then speed at 4
-# and 8 slots, and at 16 when every rep of the fit passed.
+# reference and split at f16; the fit at twice part 2's capacity (16 slots); then speed.
 part_q8() {
-  local corpus fit_rc=0
-  local -a cells=("split4q8:split:4:1 2 4 8:q8_0" "split8q8:split:8:1 2 4 8:q8_0")
+  local corpus
   speed_prepare
   probe_cells "ref-gpu1:gpu1:1:f16" "split:split:8:f16" "splitq8:split:8:q8_0"
   corpus="$(build_corpus)"
   fit_cells "${corpus}" "split16q8:split:16:q8_0"
+  q8_speed
+}
+
+# Part 4's speed: at 4 and 8 slots, and at 16 when every rep of the fit in RUN_DIR passed. Alone
+# (part q8-speed, the run's RUN_ID) it finishes a part 4 whose fit was stopped early.
+q8_speed() {
+  local fit_rc=0
+  local -a cells=("split4q8:split:4:1 2 4 8:q8_0" "split8q8:split:8:1 2 4 8:q8_0")
   python3 "${HERE}/fit.py" summarize --run-dir "${RUN_DIR}" --require split16q8 \
     >"${RUN_DIR}/fit-summary.md" || fit_rc=$?
   log "summary: ${RUN_DIR}/fit-summary.md"
@@ -338,5 +344,8 @@ case "${PART}" in
   fit) begin; part_fit ;;
   speed) begin; part_speed ;;
   q8) begin; part_q8 ;;
+  q8-speed)
+    [[ -s "${RUN_DIR}/fill.jsonl" ]] || { echo "no fit in ${RUN_DIR}: pass the part 4 run's RUN_ID" >&2; exit 1; }
+    begin; speed_prepare; q8_speed ;;
   *) usage ;;
 esac

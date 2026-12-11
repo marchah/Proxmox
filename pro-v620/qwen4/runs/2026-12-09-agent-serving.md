@@ -398,5 +398,10 @@ plugged into, as Home Assistant recorded it every 10 s:
   to 16) only when every fit rep passed (`fit.py summarize --require`). The f16 speed it is
   compared with is part 3's, on the same binary, model and settings; part 4 runs no f16 speed
   cell.
+- Part 4's fit stopped after rep 2, at the owner's request. In rep 1, each card held about
+  4 GiB less VRAM than `split16q8` requested from load on, and 11 of the 16 fills timed out at
+  the client's one hour; rep 2 showed the same shortfall at load. The runner gained `q8-speed`,
+  which runs part 4's speed alone into the same run directory, so the fit summary covers two
+  reps.
 
 ## Conclusion

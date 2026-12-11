@@ -106,8 +106,10 @@ Qwen Code treats any `qwen4*` model id as having a 1M-token window and, for an i
 
 `agent-serving-test.sh <part>` runs one part of the agent-serving test on the host.
 `probe.py` sends its output probes, `fit.py` its 128K fills, and `speed-cell.sh` runs a speed
-cell inside CT 200; `fit.py summarize` and `speed.py` tabulate parts 2 and 3, and `CELLS=<config>:<rep>` reruns single speed cells into a run cut short; [the record](runs/2026-12-09-agent-serving.md#method) says
-what each part does. `fixtures/terminal-failure.png` is the image probe's screenshot, rendered
+cell inside CT 200; `fit.py summarize` and `speed.py` tabulate the fits and speed cells.
+`CELLS=<config>:<rep>` reruns single speed cells into a run cut short, and part `q8-speed`, with
+part 4's `RUN_ID`, runs that part's speed after a fit stopped early. [The
+record](runs/2026-12-09-agent-serving.md#method) says what each part does. `fixtures/terminal-failure.png` is the image probe's screenshot, rendered
 from `terminal-failure.txt` by `render-text.js` on macOS.
 
 ## Test records
