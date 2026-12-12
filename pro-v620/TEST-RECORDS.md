@@ -19,7 +19,7 @@ current configuration; a record never changes what is deployed by itself.
   or not. If it differs from the deployed one, the plan says how it is installed for the
   run and restored afterwards; if it combines settings never measured together, the plan
   says so.
-- **Run pinned code.** Stage `pro-v620/` on the host with
+- **Run pinned code.** Stage `pro-v620/` and `bench-runner/` on the host with
   [`push-harness.sh`](push-harness.sh), which writes `/root/harness/<sha12>/` and a
   `HARNESS_COMMIT` file; `placement-sweep.sh` refuses to run without it. `make bench`
   stops on uncommitted benchmark code. Scratch runs (`UNPINNED=true`,

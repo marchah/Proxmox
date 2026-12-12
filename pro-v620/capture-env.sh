@@ -36,19 +36,26 @@ else
 fi
 
 if [ -z "$UNIT" ]; then
-  for u in llamacpp-qwen38fn strata-qwen38fn llamacpp-glm53f maya-glm53f llamacpp-mimo llamacpp llama-swap; do
+  for u in llamacpp-qwen38fn strata-qwen38fn llamacpp-glm53f maya-glm53f llamacpp-mimo llamacpp llama-swap \
+           qwen4@split qwen4@tensor qwen4@gpu1 qwen4@gpu2; do
     if guest "systemctl is-active --quiet $u" 2>/dev/null; then UNIT="$u"; break; fi
   done
 fi
 # Each llama.cpp, Strata and Maya unit's launcher sources /etc/<unit>.env.
 case "$UNIT" in
   llamacpp | llamacpp-* | strata-* | maya-*) ENVFILE="/etc/${UNIT}.env" ;;
+  # CT 130 (../qwen4/): one env file per server; the model is in common.env.
+  qwen4@*)                          ENVFILE="/etc/qwen4/${UNIT#qwen4@}.env" ;;
   *)                                ENVFILE="" ;;
 esac
 
 # Cards: LXC passthrough binds /dev/dri/by-path/pci-<address>-render; a VM lists hostpci.
 if [ "$KIND" = lxc ]; then
   CARDS="$(printf '%s\n' "$CONFIG" | { grep -oE 'pci-0000:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9]' || true; } | sed 's/^pci-//')"
+  # ds41-host.sh passes render nodes by their host name: resolve each to its card's address.
+  for node in $(printf '%s\n' "$CONFIG" | { grep -oE '/dev/dri/renderD[0-9]+' || true; } | sort -u); do
+    CARDS+=$'\n'"$(basename "$(readlink -f "/sys/class/drm/${node##*/}/device")")"
+  done
 else
   CARDS="$(printf '%s\n' "$CONFIG" | sed -nE 's/^hostpci[0-9]+: (0000:)?([0-9a-f]{2}:[0-9a-f]{2})(\.[0-9])?.*/0000:\2.0/p')"
 fi

@@ -2,8 +2,9 @@
 # Mocked transition test for ds41-host.sh. Runs anywhere, touches no real host.
 #
 # Drives the real script against a mocked `pct`/`systemctl` and checks, after each step and
-# after a simulated reboot, that one DeepSeek container at most holds the cards: both for
-# CT 125 and CT 128, GPU 2 alone for CT 126 and CT 127, with GPU 1's DRM nodes denied. It also checks
+# after a simulated reboot, that one container at most holds the cards: both for CT 125,
+# CT 128 and CT 130 (Qwen4, Vulkan), GPU 2 alone for CT 126 and CT 127, with GPU 1's DRM
+# nodes denied. It also checks
 # that only the card holder starts at boot, that the watchdog map names the holder on each
 # card it holds and nothing on an idle GPU 1, that `take 125` on the live two-card setup
 # changes nothing, and that nothing acts on CT 120 or CT 123, which were removed on
@@ -23,10 +24,10 @@ new_host() {
   T="$(cd "$(mktemp -d)" && pwd -P)"; export T
   mkdir -p "$T/lxc" "$T/bin" "$T/state" "$T/dri"
   printf 'memory: 8192\nonboot: 1\n' >"$T/lxc/121.conf"
-  for ct in 125 126 127 128; do printf 'memory: 65536\nonboot: 0\n' >"$T/lxc/$ct.conf"; done
+  for ct in 125 126 127 128 130; do printf 'memory: 65536\nonboot: 0\n' >"$T/lxc/$ct.conf"; done
   echo running >"$T/status.121"
   echo running >"$T/status.125"; echo stopped >"$T/status.126"; echo stopped >"$T/status.127"
-  echo stopped >"$T/status.128"
+  echo stopped >"$T/status.128"; echo stopped >"$T/status.130"
   # No container holds a card yet, so the map is empty.
   echo "GPU_SERVICE_MAP=" >"$T/wd.env"
   echo 'MemTotal:       528014336 kB' >"$T/meminfo"   # 515,639 MiB, as pve
@@ -111,6 +112,10 @@ case "$sub" in
           echo "$gfx"
         fi
         echo "$gfx" ;;
+      *vulkaninfo*)
+        # MOCK_VK_GPUS forces the count; otherwise one discrete GPU per render node passed in.
+        n="${MOCK_VK_GPUS:-$(grep -cE '^dev[0-9]+: /dev/dri/renderD' "$c")}"
+        for _ in $(seq 1 "$n"); do echo "    deviceType = PHYSICAL_DEVICE_TYPE_DISCRETE_GPU"; done ;;
       *) : ;;
     esac ;;
   *) : ;;
@@ -128,15 +133,15 @@ memory() { awk -F': ' '$1 == "memory" {print $2}' "$T/lxc/$1.conf"; }
 map() { grep '^GPU_SERVICE_MAP=' "$T/wd.env" | cut -d= -f2-; }
 devs() { grep -E '^dev[0-9]+: ' "$T/lxc/$1.conf"; }  # <ct>
 denies() { grep '^lxc.cgroup2.devices.deny: c 226:' "$T/lxc/$1.conf"; }  # <ct>
-holders() {  # <render node>: the DeepSeek containers whose config passes it through
+holders() {  # <render node>: the containers whose config passes it through
   local ct
-  for ct in 125 126 127 128; do
+  for ct in 125 126 127 128 130; do
     grep -qE "^dev[0-9]+: /dev/dri/$1," "$T/lxc/$ct.conf" && printf '%s ' "$ct"
   done
 }
-autostart() {  # the containers among CT 125-128 that start at boot
+autostart() {  # the containers among CT 125-128 and CT 130 that start at boot
   local ct
-  for ct in 125 126 127 128; do [ "$(onboot "$ct")" = 1 ] && printf '%s ' "$ct"; done
+  for ct in 125 126 127 128 130; do [ "$(onboot "$ct")" = 1 ] && printf '%s ' "$ct"; done
 }
 # The entries of a one-card container, and of a two-card one: GPU 2's nodes, then GPU 1's.
 one_card_devs() {
@@ -161,7 +166,7 @@ owns() {  # <ct> [GPU 1 map entry]: <ct> alone holds its cards, alone autostarts
   if grep -qE '(^| )12[03]( |$)' "$T/pct.log"; then bad "pct was run on CT 120 or CT 123"; else ok "nothing acts on CT 120 or CT 123"; fi
   if [ "$(holders renderD128)" = "$ct " ]; then ok "only CT $ct holds GPU 2"; else bad "GPU 2 holders: $(holders renderD128)"; fi
   if [ "$(autostart)" = "$ct " ]; then ok "only CT $ct starts at boot"; else bad "autostart: $(autostart)"; fi
-  if [ "$ct" = 125 ] || [ "$ct" = 128 ]; then   # (the two-card containers)
+  if [ "$ct" = 125 ] || [ "$ct" = 128 ] || [ "$ct" = 130 ]; then   # (the two-card containers)
     if [ "$(holders renderD129)" = "$ct " ]; then ok "only CT $ct holds GPU 1"; else bad "GPU 1 holders: $(holders renderD129)"; fi
     if [ "$(devs "$ct")" = "$(two_card_devs)" ]; then ok "CT $ct: /dev/kfd, then GPU 2's and GPU 1's nodes at their real names"
     else bad "CT $ct entries: $(devs "$ct" | paste -sd' ' -)"; fi
@@ -177,7 +182,7 @@ owns() {  # <ct> [GPU 1 map entry]: <ct> alone holds its cards, alone autostarts
     if [ "$(map)" = "${gpu1:+${gpu1},}${GPU2}=${ct}:@container" ]; then ok "watchdog: GPU 2 -> CT $ct, GPU 1 ${gpu1:-unmapped}"
     else bad "map is $(map)"; fi
   fi
-  for other in 125 126 127 128; do
+  for other in 125 126 127 128 130; do
     [ "$other" = "$ct" ] && continue
     if [ "$(cat "$T/status.$other")/$(memory "$other")" = stopped/65536 ] && [ -z "$(devs "$other")" ] \
       && [ -z "$(denies "$other")" ]; then
@@ -216,11 +221,11 @@ running 126
 memory_is 126
 
 echo "=== 3. simulated host reboot: only the owner comes back ==="
-for ct in 125 126 127 128; do
+for ct in 125 126 127 128 130; do
   echo stopped >"$T/status.$ct"
   [ "$(onboot "$ct")" = 1 ] && echo running >"$T/status.$ct"
 done
-up=""; for ct in 125 126 127 128; do [ "$(cat "$T/status.$ct")" = running ] && up+="$ct "; done
+up=""; for ct in 125 126 127 128 130; do [ "$(cat "$T/status.$ct")" = running ] && up+="$ct "; done
 if [ "$up" = "126 " ]; then ok "only CT 126 runs after the reboot"; else bad "running after reboot: $up"; fi
 
 echo "=== 3b. take 127 moves GPU 2 from CT 126 ==="
@@ -328,6 +333,30 @@ echo "lxc.mount.entry: /dev/dri/by-path/pci-${GPU1}-render dev/dri/renderD129 no
 echo "GPU_SERVICE_MAP=${GPU1}=120:llamacpp" >"$T/wd.env"
 if run take 126; then ok "take 126 succeeded"; else bad "take 126 exited non-zero"; tail_log; fi
 owns 126 "${GPU1}=120:llamacpp"
+rm -rf "$T"
+
+echo "=== 10. take 130 from the live two-card CT 125: both cards to CT 130 (Vulkan) ==="
+new_host
+live_125_conf >"$T/lxc/125.conf"
+echo "GPU_SERVICE_MAP=${GPU1}=125:@container,${GPU2}=125:@container" >"$T/wd.env"
+if run take 130; then ok "take 130 succeeded: Vulkan lists 2 GPUs"; else bad "take 130 exited non-zero"; tail_log; fi
+owns 130
+running 130
+memory_is 130
+if grep -q 'vulkaninfo' "$T/pct.log" && ! grep -q 'rocminfo' "$T/pct.log"; then ok "CT 130 checked with Vulkan, not ROCm"
+else bad "device check: $(grep -oE 'vulkaninfo|rocminfo' "$T/pct.log" | sort -u | paste -sd' ' -)"; fi
+: >"$T/out.log"; run status
+if grep -q '^  Vulkan lists 2 GPU(s)$' "$T/out.log"; then ok "status: Vulkan lists 2 GPU(s)"; else bad "status does not show Vulkan's count"; tail_log; fi
+
+echo "=== 11. take 125 gives both cards back from CT 130 ==="
+if run take 125; then ok "take 125 succeeded"; else bad "take 125 exited non-zero"; tail_log; fi
+owns 125
+running 125
+rm -rf "$T"
+
+echo "=== 12. take 130 fails when Vulkan lists one GPU ==="
+new_host
+if MOCK_VK_GPUS=1 run take 130; then bad "take 130 accepted one GPU"; else ok "take 130 refused one GPU"; fi
 rm -rf "$T"
 
 echo

@@ -1,7 +1,7 @@
 # Radeon Pro V620
 
 The ROMED8-2T host has two Radeon Pro V620s (Navi 21 / gfx1030, 32 GB each),
-both on CPU-direct Gen4 x16 slots. Deployment since 2026-12-07:
+both on CPU-direct Gen4 x16 slots. Deployment since 2026-12-12:
 
 | PCI address | Container | Runtime |
 | --- | --- | --- |
@@ -9,7 +9,9 @@ both on CPU-direct Gen4 x16 slots. Deployment since 2026-12-07:
 | `0000:83:00.0` | CT 125 `ds41-strata` | the same |
 
 CT 125 has held `0000:83:00.0` since 2026-10-31 and `0000:03:00.0` as well since 2026-12-07
-([serving on two GPUs](ds41/README.md#serving-on-two-gpus)). CT 120 `llamacpp` served
+([serving on two GPUs](ds41/README.md#serving-on-two-gpus)), apart from 2026-12-09 to
+2026-12-12, when CT 130 `qwen4` ([Qwen4-35B-A3B](qwen4/README.md)) held both for its test.
+CT 130 is stopped; `ds41/ds41-host.sh take 130` gives it the cards back. CT 120 `llamacpp` served
 Qwen3.6-35B-A3B on `0000:03:00.0` until it was removed on 2026-12-07.
 [CT 120](#ct-120-provisioning) below records its settings and measurements, and how to
 rebuild or restore it.
