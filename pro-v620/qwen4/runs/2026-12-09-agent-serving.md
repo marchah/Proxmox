@@ -531,9 +531,9 @@ and 4, and the prose at 4. The answers, read and run:
   `size()` for counting expired entries. The drafter arms used 417–590 tokens, against
   `nospec`'s 1,053.
 
-**Speed at 8 agents.** `nospec` rep 1 finished. `mtp4` rep 1 lost power after 1,890 s and 227
-turns; its turns are in the run's `partial/` and were tabulated with `speed.py`. No other cell
-ran (Deviations).
+**Speed at 8 agents.** `nospec` rep 1 finished. `mtp4` rep 1 lost power after 227 turns, the
+last ending 1,890 s in; its turns are in the run's `partial/` and were tabulated with
+`speed.py`. No other cell ran (Deviations).
 
 | Config | Turns ok / errors | Cache misses | Wall, s | Output, all agents, t/s | Decode per turn, median, t/s | Decode by depth, t/s: 0–32K / 32–64K / 64–96K / 96K+ | Prefill, warm turns, t/s | Prefill, first turn, t/s | Accepted | Outside VRAM, MiB, GPU 1 / GPU 2 |
 | --- | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- |
@@ -635,12 +635,13 @@ and a hottest DIMM of 54 °C, the same as part 4's `split8q8`.
   owner chose on 2026-12-11 to run the 8-agent cells at length 2 instead. The runner gained
   `spec-speed`, which runs part 5's speed alone into the same run directory, and `SPEED_ARMS`,
   which names its drafter arms. It did not run: the owner ended the test after the power cut.
-- Part 5 lost power in `mtp4` rep 1's agent sessions, 1,825 s and 223 turns in: the server's plug
-  last read 00:44:08 UTC on 2026-12-12 (414 W) and was unavailable from 00:46:14 UTC, the third
-  cut on the same GFCI outlet and the first outside a `tensor` cell. The owner reset the outlet,
-  and pve booted at 01:01 UTC. The owner then ended the test: `mtp4` and `dflash4` reps 2 and 3,
-  `nospec` reps 2 and 3, and the length-2 cells were not run. The cut left a broken last line
-  in `mtp4`'s residency file; `spec.py summarize` now skips lines that do not parse.
+- Part 5 lost power in `mtp4` rep 1's agent sessions, after 227 turns, the last ending 1,890 s
+  in at 00:44:10 UTC on 2026-12-12. The server's plug last read 00:44:08 UTC (414 W) and was
+  unavailable from 00:46:14 UTC, the third cut on the same GFCI outlet and the first outside a
+  `tensor` cell. The owner reset the outlet, and pve booted at 01:01 UTC. The owner then ended
+  the test: `mtp4` and `dflash4` reps 2 and 3, `nospec` reps 2 and 3, and the length-2 cells
+  were not run. The cut left a broken last line in `mtp4`'s residency file; `spec.py
+  summarize` now skips lines that do not parse.
 
 ## Conclusion
 
@@ -656,7 +657,7 @@ on, both V620s.
   at 33.9–34.4 t/s on `split` and 75.8–76.7 on one card alone (`ref-gpu1`).
 - **Speculative decoding** on `split`, q8_0, 8 slots: MTP raised one request's decode to 43–66
   t/s and DFlash 2 to 38–50, from 34. At length 4, two requests at once ran slower than
-  without a drafter. MTP's prefill was 43–47% of `nospec`'s, with 1.6–2.7 GiB of GPU 2's
+  without a drafter. MTP's prefill was 43–47% of `nospec`'s, with 1.6–2.6 GiB of GPU 2's
   request outside VRAM. At 8 agents, MTP at length 4 gave two-thirds of `nospec`'s output
   (one cut cell). Length 2 at 8 agents was not measured.
 - **Heat** stayed under the bars: junction at most 91 °C, hottest DIMM at most 58 °C. The GFCI

@@ -24,7 +24,7 @@ V620s ([fan-control/](pro-v620/fan-control/README.md), [gpu-ab-bench/](pro-v620/
 
 | Card | Container | Model | Engine |
 | --- | --- | --- | --- |
-| GPU 1 `0000:03:00.0`, GPU 2 `0000:83:00.0` | CT 130 `qwen4`, since 2026-12-09 | Qwen4-35B-A3B, Unsloth UD-Q4_K_XL with the vision encoder | llama.cpp `b13101` on Vulkan (RADV), one server with layers split over the two cards, 8 slots of 128K; under test ([qwen4/](pro-v620/qwen4/README.md)) |
+| GPU 1 `0000:03:00.0`, GPU 2 `0000:83:00.0` | CT 130 `qwen4`, since 2026-12-09 | Qwen4-35B-A3B, Unsloth UD-Q4_K_XL with the vision encoder | llama.cpp `b13101` on Vulkan (RADV), one server with layers split over the two cards, 8 slots of 128K; test done 2026-12-11 ([qwen4/](pro-v620/qwen4/README.md)) |
 
 CT 125 `ds41-strata` served DeepSeek-V4.1-Flash-1017 (Unsloth UD-Q4_K_XL with the DSpark
 drafter, Strata's `strata-dsv41` on ROCm 10.2, 256K context) on GPU 2 from 2026-10-31 and on
@@ -148,7 +148,7 @@ stream and about 80 t/s total at four concurrent streams. LM Studio on the same 
 | CT 126 | `ds41-llama` | DeepSeek-V4.1-Flash on llama.cpp, the comparison engine; started only for a run, on GPU 2 | [ds41/](pro-v620/ds41/README.md) |
 | CT 127 | `ds41-maya` | DeepSeek-V4.1-Flash on Project Maya's engine (`maya-ds4`, v1.1.65), the comparison engine; started only for a run, on GPU 2 | [ds41/](pro-v620/ds41/README.md) |
 | CT 128 | `ds41-maya2` | DeepSeek-V4.1-Flash on Project Maya's engine (`maya-ds4`, v1.2.5), the comparison engine; started only for a run, on both GPUs | [ds41/](pro-v620/ds41/README.md) |
-| CT 130 | `qwen4` | Qwen4-35B-A3B on llama.cpp's Vulkan build, for coding agents on both GPUs, API `:1234`; holds the cards since 2026-12-09 (`ds41-host.sh take 130`), under test | [qwen4/](pro-v620/qwen4/README.md) |
+| CT 130 | `qwen4` | Qwen4-35B-A3B on llama.cpp's Vulkan build, for coding agents on both GPUs, API `:1234`; holds the cards since 2026-12-09 (`ds41-host.sh take 130`); test done 2026-12-11 | [qwen4/](pro-v620/qwen4/README.md) |
 | CT 200 | `bench-runner` | Disposable OpenAI-compatible endpoint benchmarks | [bench-runner/](bench-runner/README.md) |
 
 | VMID range | Purpose |

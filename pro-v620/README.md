@@ -5,7 +5,7 @@ both on CPU-direct Gen4 x16 slots. Deployment since 2026-12-09:
 
 | PCI address | Container | Runtime |
 | --- | --- | --- |
-| `0000:03:00.0` | CT 130 `qwen4` | [Qwen4-35B-A3B](qwen4/README.md) on both cards, `qwen4@split.service`, API `:1234`; under test |
+| `0000:03:00.0` | CT 130 `qwen4` | [Qwen4-35B-A3B](qwen4/README.md) on both cards, `qwen4@split.service`, API `:1234`; test done 2026-12-11 |
 | `0000:83:00.0` | CT 130 `qwen4` | the same |
 
 CT 125 `ds41-strata` held `0000:83:00.0` from 2026-10-31 and both cards from 2026-12-07
