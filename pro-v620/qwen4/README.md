@@ -1,9 +1,11 @@
 # Qwen4-35B-A3B on CT 130
 
 CT 130 `qwen4` runs Qwen4-35B-A3B on llama.cpp's prebuilt Vulkan release, for coding agents
-across both V620s. It has held both cards since 2026-12-09 and runs the `split` layout as
-provisioned (8 slots of 128K tokens, f16 KV); the layout, KV type and slot count come from the
-test in [runs/](runs/).
+across both V620s. It held both cards from 2026-12-09 to 2026-12-12 for its
+[agent-serving test](runs/2026-12-09-agent-serving.md) and is stopped, autostart off, with the
+`split` layout enabled as provisioned (8 slots of 128K tokens, f16 KV); `ds41-host.sh take 130`
+gives it the cards back. The layout, KV type and slot count come from the test in
+[runs/](runs/).
 
 | Item | Value |
 | --- | --- |

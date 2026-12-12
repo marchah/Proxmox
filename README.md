@@ -24,12 +24,12 @@ V620s ([fan-control/](pro-v620/fan-control/README.md), [gpu-ab-bench/](pro-v620/
 
 | Card | Container | Model | Engine |
 | --- | --- | --- | --- |
-| GPU 1 `0000:03:00.0`, GPU 2 `0000:83:00.0` | CT 130 `qwen4`, since 2026-12-09 | Qwen4-35B-A3B, Unsloth UD-Q4_K_XL with the vision encoder | llama.cpp `b13101` on Vulkan (RADV), one server with layers split over the two cards, 8 slots of 128K; test done 2026-12-11 ([qwen4/](pro-v620/qwen4/README.md)) |
+| GPU 1 `0000:03:00.0`, GPU 2 `0000:83:00.0` | CT 125 `ds41-strata`: GPU 2 since 2026-10-31, both cards since 2026-12-07, apart from 2026-12-09 to 2026-12-12 | DeepSeek-V4.1-Flash-1017, Unsloth UD-Q4_K_XL with the DSpark drafter | Strata's `strata-dsv41` on ROCm 10.2, one tensor-parallel group over the two cards, 256K context ([ds41/](pro-v620/ds41/README.md)) |
 
-CT 125 `ds41-strata` served DeepSeek-V4.1-Flash-1017 (Unsloth UD-Q4_K_XL with the DSpark
-drafter, Strata's `strata-dsv41` on ROCm 10.2, 256K context) on GPU 2 from 2026-10-31 and on
-both cards from 2026-12-07 until CT 130 took them on 2026-12-09. It is stopped with autostart
-off; `ds41-host.sh take 125` gives it the cards back ([ds41/](pro-v620/ds41/README.md)).
+CT 130 `qwen4` held both cards from 2026-12-09 to 2026-12-12 for its agent-serving test:
+Qwen4-35B-A3B (Unsloth UD-Q4_K_XL with the vision encoder) on llama.cpp `b13101`'s Vulkan
+build ([qwen4/](pro-v620/qwen4/README.md)). It is stopped with autostart off;
+`ds41-host.sh take 130` gives it the cards back.
 
 GPU 1 served Qwen3.6-35B-A3B (35B total, 3B active), Unsloth UD-Q5_K_XL with its MTP head,
 from CT 120 `llamacpp` until CT 120 was removed on 2026-12-07: llama.cpp on Vulkan (RADV),
@@ -144,11 +144,11 @@ stream and about 80 t/s total at four concurrent streams. LM Studio on the same 
 
 | ID | Name | Service | Guide |
 | --- | --- | --- | --- |
-| CT 125 | `ds41-strata` | DeepSeek-V4.1-Flash on upstream Strata's engine (`strata-dsv41`) on both GPUs, API `:1234`; stopped while CT 130 holds the cards | [ds41/](pro-v620/ds41/README.md) |
+| CT 125 | `ds41-strata` | DeepSeek-V4.1-Flash on upstream Strata's engine (`strata-dsv41`) on both GPUs, API `:1234` | [ds41/](pro-v620/ds41/README.md) |
 | CT 126 | `ds41-llama` | DeepSeek-V4.1-Flash on llama.cpp, the comparison engine; started only for a run, on GPU 2 | [ds41/](pro-v620/ds41/README.md) |
 | CT 127 | `ds41-maya` | DeepSeek-V4.1-Flash on Project Maya's engine (`maya-ds4`, v1.1.65), the comparison engine; started only for a run, on GPU 2 | [ds41/](pro-v620/ds41/README.md) |
 | CT 128 | `ds41-maya2` | DeepSeek-V4.1-Flash on Project Maya's engine (`maya-ds4`, v1.2.5), the comparison engine; started only for a run, on both GPUs | [ds41/](pro-v620/ds41/README.md) |
-| CT 130 | `qwen4` | Qwen4-35B-A3B on llama.cpp's Vulkan build, for coding agents on both GPUs, API `:1234`; holds the cards since 2026-12-09 (`ds41-host.sh take 130`); test done 2026-12-11 | [qwen4/](pro-v620/qwen4/README.md) |
+| CT 130 | `qwen4` | Qwen4-35B-A3B on llama.cpp's Vulkan build, for coding agents on both GPUs, API `:1234`; stopped, test done 2026-12-11; `ds41-host.sh take 130` gives it the cards | [qwen4/](pro-v620/qwen4/README.md) |
 | CT 200 | `bench-runner` | Disposable OpenAI-compatible endpoint benchmarks | [bench-runner/](bench-runner/README.md) |
 
 | VMID range | Purpose |
