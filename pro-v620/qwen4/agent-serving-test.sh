@@ -8,9 +8,9 @@
 #
 # Parts: outputs (part 1), fit (part 2), speed (part 3), q8 (part 4), spec (part 5); q8-speed
 # runs part 4's speed alone, spec-speed part 5's. Each part refuses to start unless CT 130 holds both cards and no other guest runs
-# (the speed parts allow the bench runner, CT 200), arms the thermal guard, and on exit, trip or
-# not, stops the test servers, restores /etc/qwen4 and starts the servers that were enabled
-# before. Raw data goes to /root/qwen4-runs/<RUN_ID>/.
+# (the speed parts allow the bench runner, CT 200), arms the thermal guard, and on exit stops the
+# test servers, restores /etc/qwen4 and, unless the guard tripped, starts the servers that were
+# enabled before. Raw data goes to /root/qwen4-runs/<RUN_ID>/.
 set -Eeuo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -23,7 +23,8 @@ RUN_ID="${RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-${PART}}"
 RUN_DIR="/root/qwen4-runs/${RUN_ID}"
 REPS="${REPS:-3}"
 # speed cells only: run just these, as "<config>:<rep>" words (CELLS="tensor4:3"), to finish a run
-# that was cut short; reuse its RUN_ID so the summary covers every cell.
+# that was cut short; reuse its RUN_ID so the summary covers every cell. A rerun keeps the run's
+# copy of /etc/qwen4 and refuses to start until /etc/qwen4 matches it.
 CELLS="${CELLS:-}"
 # part 5's speed cells: these drafter arms ("mtp2 dflash2") besides the control; unset, each
 # drafter's best timed length by one-stream decode.
@@ -119,7 +120,16 @@ begin() {
   for s in ${SERVERS}; do
     ct systemctl is-enabled --quiet "qwen4@${s}" 2>/dev/null && ENABLED_BEFORE+="${s} "
   done
-  ct tar -cf - -C /etc/qwen4 . >"${RUN_DIR}/qwen4-env-before.tar"
+  local saved="${RUN_DIR}/qwen4-env-before.tar"
+  if [[ -s ${saved} ]]; then
+    # A rerun into a run keeps its first copy: a cut run leaves /etc/qwen4 in a cell's state,
+    # and copying that would make the exit restore it.
+    # shellcheck disable=SC2016
+    ct bash -c 'd="$(mktemp -d)"; tar -xf - -C "${d}" && diff -rq "${d}" /etc/qwen4 >/dev/null; rc=$?; rm -rf "${d}"; exit "${rc}"' <"${saved}" \
+      || die "/etc/qwen4 differs from this run's copy; restore it first: pct exec ${VMID} -- bash -c 'rm -f /etc/qwen4/*.env && tar -xf - -C /etc/qwen4' <${saved}"
+  else
+    ct tar -cf - -C /etc/qwen4 . >"${saved}"
+  fi
   trap restore EXIT
   if [[ -r "${HERE}/../../HARNESS_COMMIT" ]]; then cp "${HERE}/../../HARNESS_COMMIT" "${RUN_DIR}/"; fi
   # CT 130's passthrough names render nodes, not by-path links, so the guard watches both cards
