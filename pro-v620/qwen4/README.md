@@ -110,8 +110,9 @@ Qwen Code treats any `qwen4*` model id as having a 1M-token window and, for an i
 `probe.py` sends its output probes, `fit.py` its 128K fills, `spec.py` the speculative decoding
 passes, and `speed-cell.sh` runs a speed cell inside CT 200; `fit.py summarize`, `spec.py
 summarize` and `speed.py` tabulate them. `CELLS=<config>:<rep>` reruns single speed cells into a
-run cut short, and part `q8-speed`, with part 4's `RUN_ID`, runs that part's speed after a fit
-stopped early. [The record](runs/2026-12-09-agent-serving.md#method) says what each part does.
+run cut short. Part `q8-speed`, with part 4's `RUN_ID`, runs that part's speed after a fit
+stopped early, and part `spec-speed`, with part 5's, that part's speed, its drafter arms named by
+`SPEED_ARMS="mtp2 dflash2"`. [The record](runs/2026-12-09-agent-serving.md#method) says what each part does.
 `fixtures/terminal-failure.png` is the image probe's screenshot, rendered from
 `terminal-failure.txt` by `render-text.js` on macOS.
 
@@ -119,4 +120,4 @@ stopped early. [The record](runs/2026-12-09-agent-serving.md#method) says what e
 
 - [2026-12-09 serving agents on two cards](runs/2026-12-09-agent-serving.md): layouts, KV
   type and slots. Parts 1 (outputs), 2 (fit and heat), 3 (speed) and 4 (q8_0 on `split`) done;
-  part 5 (speculative decoding) waits for the owner.
+  part 5 (speculative decoding) running.

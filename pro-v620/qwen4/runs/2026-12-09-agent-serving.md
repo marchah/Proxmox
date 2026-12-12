@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B: serving coding agents on two cards
 
-Plan committed 2026-12-09 · Run from 2026-12-09 · Status: parts 1 to 4 of 5 done; part 5 waits for the owner
+Plan committed 2026-12-09 · Run from 2026-12-09 · Status: parts 1 to 4 of 5 done; part 5 running
 
 ## Question
 
@@ -508,5 +508,16 @@ different day.
   the five output probes (thinking on) compared with `nospec`. Speed runs the agent sessions
   and sweep at 8 slots for `nospec` and each drafter's best timed length, three reps. Every
   arm and speed cell samples residency. Expected duration: about nine hours.
+- Part 5's speed stage started with `nospec` and the arms its rule picked, `mtp4` and `dflash4`,
+  the highest mean one-request decode. In the timing, both had decoded slower than `nospec` with
+  two requests at once (two-request totals 33–52 and 25–35 t/s, against 55–56), and length 2 had
+  not (64–86 and 55–67). `nospec` rep 1 finished; `mtp4` rep 1 was cut by power (below). The
+  owner chose on 2026-12-11 to run the 8-agent cells at length 2 instead. The runner gained
+  `spec-speed`, which runs part 5's speed alone into the same run directory, and `SPEED_ARMS`,
+  which names its drafter arms; it ran `SPEED_ARMS="mtp2 dflash2"` with `CELLS` skipping
+  `nospec` rep 1.
+- Part 5 lost power in `mtp4` rep 1's agent sessions, 1,825 s and 223 turns in: the server's plug
+  last read 00:44:08 UTC on 2026-12-12 (414 W) and was unavailable from 00:46:14 UTC, the third
+  cut on the same GFCI outlet and the first outside a `tensor` cell.
 
 ## Conclusion

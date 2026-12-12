@@ -7,7 +7,7 @@
 #     /root/harness/<sha12>/pro-v620/qwen4/agent-serving-test.sh outputs
 #
 # Parts: outputs (part 1), fit (part 2), speed (part 3), q8 (part 4), spec (part 5); q8-speed
-# runs part 4's speed alone. Each part refuses to start unless CT 130 holds both cards and no other guest runs
+# runs part 4's speed alone, spec-speed part 5's. Each part refuses to start unless CT 130 holds both cards and no other guest runs
 # (the speed parts allow the bench runner, CT 200), arms the thermal guard, and on exit, trip or
 # not, stops the test servers, restores /etc/qwen4 and starts the servers that were enabled
 # before. Raw data goes to /root/qwen4-runs/<RUN_ID>/.
@@ -25,15 +25,18 @@ REPS="${REPS:-3}"
 # speed cells only: run just these, as "<config>:<rep>" words (CELLS="tensor4:3"), to finish a run
 # that was cut short; reuse its RUN_ID so the summary covers every cell.
 CELLS="${CELLS:-}"
+# part 5's speed cells: these drafter arms ("mtp2 dflash2") besides the control; unset, each
+# drafter's best timed length by one-stream decode.
+SPEED_ARMS="${SPEED_ARMS:-}"
 GUARD_LIMIT="${GUARD_LIMIT:-100}"
 readonly BENCH_VMID=200
 # Guests that may run besides CT 130: the speed stages' client.
 case "${PART}" in
-  speed | q8 | q8-speed | spec) ALLOWED_GUESTS="${BENCH_VMID}" ;;
+  speed | q8 | q8-speed | spec | spec-speed) ALLOWED_GUESTS="${BENCH_VMID}" ;;
   *) ALLOWED_GUESTS="" ;;
 esac
 
-usage() { echo "usage: agent-serving-test.sh <outputs|fit|speed|q8|q8-speed|spec>" >&2; exit 2; }
+usage() { echo "usage: agent-serving-test.sh <outputs|fit|speed|q8|q8-speed|spec|spec-speed>" >&2; exit 2; }
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" | tee -a "${RUN_DIR}/run.log"; }
 die() { log "ERROR: $*"; exit 1; }
 ct() { pct exec "${VMID}" -- "$@"; }
@@ -352,8 +355,32 @@ q8_speed() {
 # The drafters: the model's own MTP head, and the DFlash 2 drafter from the model repo.
 readonly SPEC_SLOTS=8 SPEC_MAX=8
 SPEC_CORPUS=""
+SPEC_DRAFTER=""
 SCAN_BEST=0
-declare -A SPEC_FLAGS=()
+SCAN_LAST=0
+
+# CT 200 ready, the pinned corpus built and the DFlash 2 drafter present.
+spec_prepare() {
+  local dir
+  speed_prepare
+  SPEC_CORPUS="$(build_corpus)"
+  # The model's folder inside CT 130; MODEL_PATH expands there.
+  # shellcheck disable=SC2016
+  dir="$(ct bash -c '. /etc/qwen4/common.env && dirname "$(dirname "${MODEL_PATH}")"')"
+  SPEC_DRAFTER="${dir}/MTP/dflash-Qwen4-35B-A3B-Q8_0.gguf"
+  ct test -s "${SPEC_DRAFTER}" || die "no DFlash 2 drafter at ${SPEC_DRAFTER}: run create-lxc-qwen4.sh"
+}
+
+# An arm's llama-server flags: nospec, mtp<N> or dflash<N>, N the draft length.
+spec_flags() {  # <arm>
+  local n="${1##*[a-z]}"
+  case "$1" in
+    nospec) echo "" ;;
+    mtp[1-9]*) echo "--spec-type draft-mtp --spec-draft-n-max ${n}" ;;
+    dflash[1-9]*) echo "--spec-type draft-dflash2 -md ${SPEC_DRAFTER} -ctkd q8_0 -ctvd q8_0 --spec-draft-n-max ${n}" ;;
+    *) return 1 ;;
+  esac
+}
 
 # One arm: load split with these flags, sample residency, and at the time stage send the
 # output probes; then spec.py's pass.
@@ -391,14 +418,16 @@ spec_arm() {  # <scan|time> <arm> <rep> [<llama-server flags>]
 }
 
 # One drafter's draft length from 1, one rep each, until spec.py next says stop (two lengths
-# in a row under 95% of the best score, or SPEC_MAX); sets SCAN_BEST, 0 when none ran.
-spec_scan() {  # <prefix> <flags>
-  local prefix="$1" flags="$2" n verdict
+# in a row under 95% of the best score, or SPEC_MAX); sets SCAN_BEST, 0 when none ran, and
+# SCAN_LAST, the longest length that ran.
+spec_scan() {  # <prefix>
+  local prefix="$1" n verdict
   SCAN_BEST=0
+  SCAN_LAST=0
   for ((n = 1; n <= SPEC_MAX; n++)); do
     tripped && die "thermal trip"
-    SPEC_FLAGS["${prefix}${n}"]="${flags} --spec-draft-n-max ${n}"
-    spec_arm scan "${prefix}${n}" 1 "${SPEC_FLAGS["${prefix}${n}"]}" || break
+    spec_arm scan "${prefix}${n}" 1 "$(spec_flags "${prefix}${n}")" || break
+    SCAN_LAST=${n}
     verdict="$(python3 "${HERE}/spec.py" next --file "${RUN_DIR}/spec.jsonl" --prefix "${prefix}" --max "${SPEC_MAX}")"
     SCAN_BEST="${verdict#* }"
     [[ ${verdict%% *} == stop ]] && break
@@ -406,27 +435,38 @@ spec_scan() {  # <prefix> <flags>
   log "scan ${prefix}: best length ${SCAN_BEST}"
 }
 
+# 3. Speed at the slot count: the control and each drafter's arm (SPEED_ARMS, else each
+# drafter's best timed length). Alone (part spec-speed, the run's RUN_ID) it reruns this stage.
+spec_speed() {
+  local prefix arm flags
+  local -a arms=() cells=("nospec:split:${SPEC_SLOTS}:1 2 4 8:q8_0")
+  if [[ -n ${SPEED_ARMS} ]]; then
+    read -r -a arms <<<"${SPEED_ARMS}"
+  else
+    for prefix in mtp dflash; do
+      arm="$(python3 "${HERE}/spec.py" best --file "${RUN_DIR}/spec.jsonl" --prefix "${prefix}")"
+      if [[ -n ${arm} ]]; then arms+=("${arm}"); fi
+    done
+  fi
+  for arm in "${arms[@]}"; do
+    flags="$(spec_flags "${arm}")" || die "unknown arm ${arm}: nospec, mtp<N> or dflash<N>"
+    cells+=("${arm}:split:${SPEC_SLOTS}:1 2 4 8:q8_0:${flags}")
+  done
+  log "speed: ${cells[*]%%:*}"
+  speed_cells "${cells[@]}"
+  python3 "${HERE}/spec.py" summarize --run-dir "${RUN_DIR}" >"${RUN_DIR}/spec-summary.md"
+}
+
 part_spec() {
-  local dir rep i k arm prefix n
-  local -a arms=(nospec) cells=()
-  speed_prepare
-  SPEC_CORPUS="$(build_corpus)"
-  # The model's folder inside CT 130; MODEL_PATH expands there.
-  # shellcheck disable=SC2016
-  dir="$(ct bash -c '. /etc/qwen4/common.env && dirname "$(dirname "${MODEL_PATH}")"')"
-  ct test -s "${dir}/MTP/dflash-Qwen4-35B-A3B-Q8_0.gguf" || die "no DFlash 2 drafter in ${dir}/MTP: run create-lxc-qwen4.sh"
-  SPEC_FLAGS[nospec]=""
+  local rep i k arm prefix n
+  local -a arms=(nospec)
+  spec_prepare
   # 1. The scans, one rep each: the control, then each drafter.
   spec_arm scan nospec 1 || die "the control did not start"
   for prefix in mtp dflash; do
-    case "${prefix}" in
-      mtp) spec_scan mtp "--spec-type draft-mtp" ;;
-      dflash) spec_scan dflash "--spec-type draft-dflash2 -md ${dir}/MTP/dflash-Qwen4-35B-A3B-Q8_0.gguf -ctkd q8_0 -ctvd q8_0" ;;
-    esac
+    spec_scan "${prefix}"
     for n in $((SCAN_BEST - 1)) "${SCAN_BEST}" $((SCAN_BEST + 1)); do
-      if ((SCAN_BEST > 0 && n >= 1 && n <= SPEC_MAX)) && [[ -n ${SPEC_FLAGS["${prefix}${n}"]+set} ]]; then
-        arms+=("${prefix}${n}")
-      fi
+      if ((SCAN_BEST > 0 && n >= 1 && n <= SCAN_LAST)); then arms+=("${prefix}${n}"); fi
     done
   done
   python3 "${HERE}/spec.py" summarize --run-dir "${RUN_DIR}" >"${RUN_DIR}/spec-summary.md"
@@ -438,20 +478,13 @@ part_spec() {
     for ((i = 0; i < k; i++)); do
       tripped && die "thermal trip"
       arm="${arms[(i + rep - 1) % k]}"
-      spec_arm time "${arm}" "${rep}" "${SPEC_FLAGS["${arm}"]}" || true
+      spec_arm time "${arm}" "${rep}" "$(spec_flags "${arm}")" || true
     done
   done
   python3 "${HERE}/spec.py" summarize --run-dir "${RUN_DIR}" >"${RUN_DIR}/spec-summary.md"
   python3 "${HERE}/probe.py" --summarize "${RUN_DIR}/probes.jsonl" --reference nospec >"${RUN_DIR}/probes-summary.md"
   log "summaries: ${RUN_DIR}/spec-summary.md, ${RUN_DIR}/probes-summary.md"
-  # 3. Speed at the slot count: the control and each drafter's best timed length.
-  cells=("nospec:split:${SPEC_SLOTS}:1 2 4 8:q8_0")
-  for prefix in mtp dflash; do
-    arm="$(python3 "${HERE}/spec.py" best --file "${RUN_DIR}/spec.jsonl" --prefix "${prefix}")"
-    if [[ -n ${arm} ]]; then cells+=("${arm}:split:${SPEC_SLOTS}:1 2 4 8:q8_0:${SPEC_FLAGS["${arm}"]}"); fi
-  done
-  speed_cells "${cells[@]}"
-  python3 "${HERE}/spec.py" summarize --run-dir "${RUN_DIR}" >"${RUN_DIR}/spec-summary.md"
+  spec_speed
 }
 
 case "${PART}" in
@@ -463,5 +496,8 @@ case "${PART}" in
     [[ -s "${RUN_DIR}/fill.jsonl" ]] || { echo "no fit in ${RUN_DIR}: pass the part 4 run's RUN_ID" >&2; exit 1; }
     begin; speed_prepare; q8_speed ;;
   spec) begin; part_spec ;;
+  spec-speed)
+    [[ -s "${RUN_DIR}/spec.jsonl" ]] || { echo "no part 5 in ${RUN_DIR}: pass its RUN_ID" >&2; exit 1; }
+    begin; spec_prepare; spec_speed ;;
   *) usage ;;
 esac
