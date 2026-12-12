@@ -119,5 +119,5 @@ stopped early, and part `spec-speed`, with part 5's, that part's speed, its draf
 ## Test records
 
 - [2026-12-09 serving agents on two cards](runs/2026-12-09-agent-serving.md): layouts, KV
-  type and slots. Parts 1 (outputs), 2 (fit and heat), 3 (speed) and 4 (q8_0 on `split`) done;
-  part 5 (speculative decoding) running.
+  type, slots and speculative decoding. Done 2026-12-11; part 5's 8-agent stage ended early,
+  after a power cut.

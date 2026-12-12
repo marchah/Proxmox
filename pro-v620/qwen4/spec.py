@@ -197,8 +197,12 @@ def outside_vram(run_dir: str, pattern: str) -> list[float]:
         worst = None
         for path in glob.glob(os.path.join(run_dir, "residency-%s-%s.jsonl" % (pattern, pci))):
             for line in open(path):
-                s = json.loads(line)
-                for p in s["procs"]:
+                try:
+                    s = json.loads(line)
+                except ValueError:
+                    # A sampler cut off by a power loss leaves a broken last line.
+                    continue
+                for p in s.get("procs", []):
                     if "requested_vram_kib" in p and "resident_vram_kib" in p:
                         v = (p["requested_vram_kib"] - p["resident_vram_kib"]) / 1024
                         worst = v if worst is None else max(worst, v)

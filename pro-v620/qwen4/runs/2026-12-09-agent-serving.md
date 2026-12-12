@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B: serving coding agents on two cards
 
-Plan committed 2026-12-09 · Run from 2026-12-09 · Status: parts 1 to 4 of 5 done; part 5 running
+Plan committed 2026-12-09 · Run from 2026-12-09 · Status: done 2026-12-11; part 5 ended early (Deviations)
 
 ## Question
 
@@ -444,6 +444,126 @@ Heat and power, maximum over the three reps, read as in part 3:
 The mean wall draw was 11–33 W above part 3's f16 cells (359–360 and 356–367 W), on a
 different day.
 
+### Part 5: speculative decoding
+
+Run `20261211-p5-spec`, harness `b26472ea4e8b`, from 20:40 UTC on 2026-12-11 to a power cut at
+00:44 UTC on 2026-12-12, in the second 8-agent cell. The owner then ended the test, so the
+8-agent stage has one full cell (Deviations). Configuration: `split` at 8 slots, q8_0 KV. No
+thermal-guard trip. The runner could not restore `split` after the cut. After boot, CT 130's
+five env files were restored from the run's copy and checked against it with `cmp`; `split`
+then started and answered.
+
+The drafters are the model's own MTP head (`mtpN`) and the DFlash 2 drafter (`dflashN`), where N
+is `--spec-draft-n-max`. `spec.py` requests have thinking off, 512-token replies and no prompt
+cache. The tables give "one request" (one at a time, greedy) and "two at once" (both streams'
+total), each for the code, prose and JSON prompts. From `capture-env.sh`, each arm runs
+part 1's `split` command with `--parallel 8 --cache-type-k q8_0 --cache-type-v q8_0` and, for
+the drafters, `--spec-type draft-mtp --spec-draft-n-max N` or `--spec-type draft-dflash2 -md
+/models/hf/Qwen4-35B-A3B-GGUF/MTP/dflash-Qwen4-35B-A3B-Q8_0.gguf -ctkd q8_0 -ctvd q8_0
+--spec-draft-n-max N` appended.
+
+**Scan**, one rep per length:
+
+| Arm | One request, t/s | Two at once, t/s | Accepted | Outside VRAM, MiB, GPU 1 / GPU 2 |
+| --- | --- | --- | ---: | --- |
+| `nospec` | 33.8 / 33.9 / 34.0 | 55.8 / 55.6 / 55.4 | - | 0 / 0 |
+| `mtp1` | 44.6 / 41.6 / 46.6 | 71.2 / 63.9 / 68.7 | 86% | 0 / 2,631 |
+| `mtp2` | 51.8 / 48.0 / 55.8 | 76.5 / 65.1 / 79.2 | 76% | 0 / 2,631 |
+| `mtp3` | 54.0 / 46.2 / 64.4 | 65.3 / 58.8 / 76.5 | 66% | 0 / 1,639 |
+| `mtp4` | 49.7 / 45.7 / 64.2 | 40.4 / 35.9 / 50.5 | 59% | 0 / 2,663 |
+| `mtp5` | 48.6 / 44.5 / 72.6 | 41.0 / 35.4 / 55.9 | 54% | 0 / 1,639 |
+| `mtp6` | 45.8 / 40.1 / 67.1 | 44.5 / 31.5 / 57.4 | 46% | 0 / 2,631 |
+| `mtp7` | 43.9 / 36.5 / 65.3 | 37.5 / 32.2 / 56.0 | 40% | 0 / 2,631 |
+| `dflash1` | 40.0 / 37.0 / 39.4 | 58.4 / 56.1 / 62.5 | 70% | 0 / 0 |
+| `dflash2` | 44.8 / 39.7 / 45.1 | 65.5 / 57.8 / 62.0 | 56% | 0 / 0 |
+| `dflash3` | 45.5 / 39.9 / 49.5 | 58.1 / 52.7 / 61.0 | 42% | 0 / 0 |
+| `dflash4` | 45.0 / 38.3 / 49.7 | 31.5 / 27.3 / 34.4 | 37% | 0 / 0 |
+| `dflash5` | 44.1 / 38.4 / 49.1 | 29.9 / 27.0 / 37.2 | 32% | 0 / 0 |
+| `dflash6` | 38.3 / 35.3 / 45.2 | 32.4 / 26.1 / 36.7 | 27% | 0 / 0 |
+| `dflash7` | 36.3 / 31.2 / 42.8 | 30.2 / 28.2 / 34.3 | 22% | 0 / 0 |
+
+Both scans scored length 3 best and stopped at 7, so the timing ran lengths 2 to 4 of each.
+
+**Timing**, three interleaved reps, one range over the reps:
+
+| Arm | One request, t/s | Two at once, t/s | Deep decode, 16K / 64K, t/s | Deep prefill, 16K / 64K, t/s | Accepted | Outside VRAM, MiB, GPU 1 / GPU 2 |
+| --- | --- | --- | --- | --- | ---: | --- |
+| `nospec` | 33.8–33.9 / 33.8–33.9 / 33.9–34.0 | 55.0–55.5 / 55.1–55.5 / 55.7–56.1 | 30.3 / 27.8–28.1 | 2,160–2,167 / 1,986–2,014 | - | 0 / 0 |
+| `mtp2` | 52.9–54.1 / 46.7–47.6 / 55.0–56.6 | 71.5–77.0 / 63.9–66.2 / 75.4–85.6 | 47.9–49.7 / 41.7–44.3 | 999–1,024 / 901–902 | 77% | 0 / 2,631 |
+| `mtp3` | 52.0–52.8 / 45.3–46.9 / 60.3–62.1 | 63.8–70.3 / 56.7–60.7 / 82.2–84.8 | 48.7–54.5 / 39.3–46.5 | 969–972 / 862–863 | 68% | 0 / 2,663 |
+| `mtp4` | 51.4–52.7 / 43.5–45.5 / 63.1–66.4 | 38.9–41.8 / 32.8–35.0 / 49.2–51.5 | 47.1–52.3 / 43.3–46.7 | 964–970 / 859–863 | 60% | 0 / 2,663 |
+| `dflash2` | 44.7–44.9 / 38.1–38.7 / 45.0–46.2 | 59.1–62.7 / 55.0–55.8 / 64.6–66.6 | 32.8–35.8 / 30.7–35.2 | 1,870–1,881 / 1,665–1,671 | 53% | 0 / 0 |
+| `dflash3` | 45.5–46.1 / 38.6–39.6 / 47.9–49.5 | 57.6–58.7 / 48.4–50.8 / 66.2–67.3 | 34.4–36.7 / 32.5–35.6 | 1,873–1,878 / 1,650–1,674 | 42% | 0 / 0 |
+| `dflash4` | 44.9–45.6 / 38.3–39.2 / 48.0–49.0 | 27.9–31.2 / 25.4–26.9 / 32.9–34.5 | 32.9–35.9 / 30.4–34.2 | 1,806–1,885 / 1,661–1,678 | 34% | 0 / 0 |
+
+- **One request.** MTP at lengths 2 to 4 decoded at 1.5–1.6× `nospec` on code, 1.3–1.4× on
+  prose and 1.6–2.0× on JSON. DFlash 2 decoded at 1.3× on code, 1.1–1.2× on prose and 1.3–1.5×
+  on JSON. With the GGUF's default sampling the ranges were wider and overlapped these (the
+  run's `spec-summary.md`).
+- **Two at once.** Length 2 stayed above `nospec` on every prompt with both drafters, except
+  DFlash 2 on prose (55.0–55.8, against 55.1–55.5). At length 3, MTP stayed above `nospec` and
+  DFlash 2 fell below it on prose (48.4–50.8). Length 4 was below `nospec` on every
+  prompt with both drafters: MTP at 33–52 t/s, DFlash 2 at 25–35.
+- **Deep contexts.** With MTP, decode at 16K and 64K was 1.4–1.8× `nospec`, but prefill was
+  43–47% of `nospec`'s. With DFlash 2, decode was 1.1–1.3× and prefill 82–87%.
+- **Outside VRAM.** In every MTP arm, scan and timing, 1,639–2,663 MiB of GPU 2's VRAM request
+  sat outside VRAM. `nospec` and every DFlash 2 arm had none. It is not established whether
+  MTP's prefill loss comes from this or from MTP's own pass over the prompt.
+
+**Probes.** Five output probes on each timed arm in each rep, thinking on as in part 1: 105
+requests. All passed part 1's checks. Each arm gave the same text on all three reps. `nospec`
+gave exactly part 4's `splitq8` text on all five probes, a day later. No drafter arm gave
+`nospec`'s text. At the same length, MTP and DFlash 2 often gave the same text: the
+no-thinking code at every length, the tool calls at every length, the screenshot answer at 2
+and 4, and the prose at 4. The answers, read and run:
+
+- **Code**, with and without thinking: 11 distinct answers. Each function returned the same
+  result as a reference merge on 3,000 random interval lists. Each answer's three pytest tests,
+  one for the empty list, passed against its own function; they were run in CT 130 with a
+  minimal pytest stand-in. As in part 4, the no-thinking answers' tests do not import the
+  function, and neither do `mtp3`'s code answer's.
+- **Prose**: under 250 words each, 10–18 words longer than `nospec`'s, each with a numbers
+  section and an analogy.
+- **Tool**: two calls each. `nospec` lists the folder and `cat`s the test file, then runs a
+  `find`, as in part 4. Lengths 2 and 3 `read_file` the test, then `ls` and `git log`.
+  Length 4 searches `/` for the test file, then runs `pwd; ls -la`.
+- **Screenshot**: every arm names `test_expiry`, the file, line 42 and 1 against 0, and blames
+  `size()` for counting expired entries. The drafter arms used 417–590 tokens, against
+  `nospec`'s 1,053.
+
+**Speed at 8 agents.** `nospec` rep 1 finished. `mtp4` rep 1 lost power after 1,890 s and 227
+turns; its turns are in the run's `partial/` and were tabulated with `speed.py`. No other cell
+ran (Deviations).
+
+| Config | Turns ok / errors | Cache misses | Wall, s | Output, all agents, t/s | Decode per turn, median, t/s | Decode by depth, t/s: 0–32K / 32–64K / 64–96K / 96K+ | Prefill, warm turns, t/s | Prefill, first turn, t/s | Accepted | Outside VRAM, MiB, GPU 1 / GPU 2 |
+| --- | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- |
+| `nospec` | 282 / 0 | 0 | 1,592 | 31.4 | 5.0 | 5.8 / 5.1 / 4.7 / 4.8 | 866 | 295 | - | 0 / 0 |
+| `mtp4`, cut | 227 / 0 | 0 | 1,890 when cut | 21.1 | 3.2 | 3.7 / 3.3 / 3.2 / 2.6 | 337 | 143 | 70% | 0 / 2,663 |
+
+- `nospec` came close to part 4's `split8q8`: 1,592 s against 1,538–1,586, and 31.4 t/s against
+  31.9–32.9. Its deepest turn reached 129,605 tokens, and 87 turns were cut at the reply cap.
+  Its sweep at 1, 2, 4 and 8 in flight gave 18.7, 29.9, 38.2 and 92.4 t/s over all requests,
+  and decode p50 of 33.4, 20.3, 11.0 and 15.5.
+- `mtp4` finished 199 turns in the 1,592 s that `nospec` took for all 282. Over the turns it
+  finished, it gave two-thirds of `nospec`'s output and decode, and 39% of its warm-turn
+  prefill. It got as deep as 113,921 tokens.
+
+**Heat and power.** For these arms CT 130's telemetry ran only in the speed cells, so junction
+temperatures come from the blower controller's log, which logs a line when its readings
+change. Wall power is from the server's plug, as in part 3.
+
+| Stage and arms | Junction, °C, GPU 1 / GPU 2 | Wall, W: mean per arm / max |
+| --- | --- | --- |
+| Scan, all arms | 46–57 / 46–55 | 236–280 / 311 |
+| Timing, `nospec` | 83 / 80 | 289–296 / 714 |
+| Timing, MTP 2–4 | 73–77 / 74–77 | 309–319 / 506 |
+| Timing, DFlash 2 at 2–4 | 80–81 / 77–78 | 298–309 / 625 |
+| 8 agents, `nospec` | 79 / 77 | 381 / 540 |
+| 8 agents, `mtp4` (cut) | 75 / 74 | 385 / 471 |
+
+In the `nospec` speed cell, CT 130's telemetry read junction 80 / 77 °C, memory 66 / 62 °C
+and a hottest DIMM of 54 °C, the same as part 4's `split8q8`.
+
 ## Deviations
 
 - Part 1's first launch (harness `6f2a086e1ce5`) stopped before any configuration: the runner
@@ -514,10 +634,33 @@ different day.
   not (64–86 and 55–67). `nospec` rep 1 finished; `mtp4` rep 1 was cut by power (below). The
   owner chose on 2026-12-11 to run the 8-agent cells at length 2 instead. The runner gained
   `spec-speed`, which runs part 5's speed alone into the same run directory, and `SPEED_ARMS`,
-  which names its drafter arms; it ran `SPEED_ARMS="mtp2 dflash2"` with `CELLS` skipping
-  `nospec` rep 1.
+  which names its drafter arms. It did not run: the owner ended the test after the power cut.
 - Part 5 lost power in `mtp4` rep 1's agent sessions, 1,825 s and 223 turns in: the server's plug
   last read 00:44:08 UTC on 2026-12-12 (414 W) and was unavailable from 00:46:14 UTC, the third
-  cut on the same GFCI outlet and the first outside a `tensor` cell.
+  cut on the same GFCI outlet and the first outside a `tensor` cell. The owner reset the outlet,
+  and pve booted at 01:01 UTC. The owner then ended the test: `mtp4` and `dflash4` reps 2 and 3,
+  `nospec` reps 2 and 3, and the length-2 cells were not run. The cut left a broken last line
+  in `mtp4`'s residency file; `spec.py summarize` now skips lines that do not parse.
 
 ## Conclusion
+
+Measured on CT 130 from 2026-12-09 to 2026-12-11: llama.cpp b13101 (Vulkan), UD-Q4_K_XL, vision
+on, both V620s.
+
+- **Output.** Every configuration and drafter passed the probes. Answers that differ from the
+  one-card reference were read and judged correct; part 5 also ran its code answers.
+- **Capacity at 128K a slot**: `split` 8 at f16 and at q8_0, where 16 at q8_0 does not fit
+  (about 4 GiB a card outside VRAM); `tensor` 4; `pair` 1 per card.
+- **By the record's criterion**, `split` ranked first: 29.9–31.3 t/s over all agents at 4
+  agents and 29.1–30.3 at 8 at f16, and 30.9–32.6 and 31.9–32.9 at q8_0. One request decodes
+  at 33.9–34.4 t/s on `split` and 75.8–76.7 on one card alone (`ref-gpu1`).
+- **Speculative decoding** on `split`, q8_0, 8 slots: MTP raised one request's decode to 43–66
+  t/s and DFlash 2 to 38–50, from 34. At length 4, two requests at once ran slower than
+  without a drafter. MTP's prefill was 43–47% of `nospec`'s, with 1.6–2.7 GiB of GPU 2's
+  request outside VRAM. At 8 agents, MTP at length 4 gave two-thirds of `nospec`'s output
+  (one cut cell). Length 2 at 8 agents was not measured.
+- **Heat** stayed under the bars: junction at most 91 °C, hottest DIMM at most 58 °C. The GFCI
+  outlet the server is on cut power three times under load; the plug's last readings before the
+  cuts were 466, 396 and 414 W.
+
+On these speeds, the owner decided on 2026-12-11 not to serve Qwen4 on two cards for now.
