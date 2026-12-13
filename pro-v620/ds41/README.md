@@ -75,8 +75,8 @@ Engine builds and CT 125's service come from strata-v620 (`tools/v620/build-stra
 `build-llama.sh`, `build-tree.sh`, `serving.env`). Without GitHub credentials, engine commits
 come in as `git bundle`s (`build-tree.sh`). CT 125's server config lives in CT 125 only, in
 `/home/agent/strata-serve/deepseek41.json`; strata-v620's baseline, "Serving on one V620
-(CT 125, from 2026-10-31)", records how it was set up, and the config adds `--gpus 0,1`
-since 2026-12-07.
+(CT 125, from 2026-10-31)", records how it was set up; the config adds `--gpus 0,1`
+since 2026-12-07 and `"idle_unload_s": 1800` since 2026-12-13.
 
 ## Serving on two GPUs
 
@@ -99,6 +99,22 @@ The deployment check, on 2026-12-07 after `--gpus 0,1`:
 After a change to the build, the model files or the engine's settings, compare a new load
 with these. `./ds41-host.sh status` shows each card's holder, watchdog entry, VRAM and GTT
 use; read them after a real request.
+
+**The model unloads after 30 minutes without a request** (`"idle_unload_s": 1800`, since
+2026-12-13), and the next request loads it again. That request took 139 s, the load
+included; a client that gives up sooner fails it. `/v1/models` lists the model as `unloaded`
+meanwhile, and each card holds 16 MiB of VRAM. By hand, on `:1234`, with no API key:
+
+```bash
+curl -X POST -H 'Content-Type: application/json' -d '{}' http://192.168.1.245:1234/unload
+curl -X POST -H 'Content-Type: application/json' -d '{}' http://192.168.1.245:1234/load
+```
+
+`/unload` answers `409` while a request runs (`?wait=1` waits for it, up to 300 s); `/load`
+returns once the model is loaded (125 s). On 2026-12-13, idle, the host drew 134.0 W at the
+wall loaded and 94.9 W unloaded (30 minutes each, Home Assistant's plug); the cards' own
+sensors read 6-8 W either way. strata-v620's baseline, "Serving on two V620s", has the
+measurement.
 
 **The engine can hang at `--tp 2`.** On older builds it hung about 6 times in some 410
 requests across sessions (strata-v620's `docs/V620-BASELINE.md`, "Two GPUs"). The server

@@ -24,7 +24,7 @@ V620s ([fan-control/](pro-v620/fan-control/README.md), [gpu-ab-bench/](pro-v620/
 
 | Card | Container | Model | Engine |
 | --- | --- | --- | --- |
-| GPU 1 `0000:03:00.0`, GPU 2 `0000:83:00.0` | CT 125 `ds41-strata`: GPU 2 since 2026-10-31, both cards since 2026-12-07, apart from 2026-12-09 to 2026-12-12 | DeepSeek-V4.1-Flash-1017, Unsloth UD-Q4_K_XL with the DSpark drafter | Strata's `strata-dsv41` on ROCm 10.2, one tensor-parallel group over the two cards, 256K context ([ds41/](pro-v620/ds41/README.md)) |
+| GPU 1 `0000:03:00.0`, GPU 2 `0000:83:00.0` | CT 125 `ds41-strata`: GPU 2 since 2026-10-31, both cards since 2026-12-07, apart from 2026-12-09 to 2026-12-12 | DeepSeek-V4.1-Flash-1017, Unsloth UD-Q4_K_XL with the DSpark drafter | Strata's `strata-dsv41` on ROCm 10.2, one tensor-parallel group over the two cards, 256K context, unloaded after 30 minutes without a request ([ds41/](pro-v620/ds41/README.md)) |
 
 CT 130 `qwen4` held both cards from 2026-12-09 to 2026-12-12 for its agent-serving test:
 Qwen4-35B-A3B (Unsloth UD-Q4_K_XL with the vision encoder) on llama.cpp `b13101`'s Vulkan
