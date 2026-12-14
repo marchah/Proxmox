@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Hand the V620s to one of the containers that use them: the DeepSeek-V4.1-Flash containers
-# (README.md), CT 125 ds41-strata (Strata's engine), CT 126 ds41-llama (llama.cpp), CT 127
-# ds41-maya (Project Maya, one card) or CT 128 ds41-maya2 (Project Maya, two cards), and
+# (README.md), CT 125 ds41-strata (Strata's engine), CT 126 ds41-llama (llama.cpp, two cards),
+# CT 127 ds41-maya (Project Maya, one card) or CT 128 ds41-maya2 (Project Maya, two cards), and
 # CT 130 qwen4 (Qwen4-35B-A3B on llama.cpp's Vulkan build, ../qwen4/README.md). Runs on the
 # Proxmox HOST as root, after the container's provisioner (create-lxc-ds41-engine.sh,
 # ../qwen4/create-lxc-qwen4.sh).
@@ -10,10 +10,11 @@
 #                                               # stopped with autostart off
 #   ./ds41-host.sh status
 #
-# CT 125, CT 128 and CT 130 take both cards (TWO_CARD_CTS): CT 125's Strata config passes
-# `--gpus 0,1` since 2026-12-07, CT 128's Maya config `--tp 2`, and CT 130's servers name the
-# Vulkan devices they use. CT 126 and CT 127 take GPU 2 (0000:83:00.0) alone, as in their
-# earlier A/B runs, and GPU 1 (0000:03:00.0) is idle meanwhile.
+# CT 125, CT 126, CT 128 and CT 130 take both cards (TWO_CARD_CTS): CT 125's Strata config
+# passes `--gpus 0,1` since 2026-12-07, CT 126's llama.cpp loads split the model over both
+# cards since 2026-12-14, CT 128's Maya config passes `--tp 2`, and CT 130's servers name the
+# Vulkan devices they use. CT 127 takes GPU 2 (0000:83:00.0) alone, as in its earlier A/B
+# runs, and GPU 1 (0000:03:00.0) is idle meanwhile.
 #
 # `take` keeps the lab's two invariants, across a host reboot too: no two containers own a
 # card, and the thermal watchdog maps each card to the workload on it.
@@ -32,7 +33,7 @@ set -Eeuo pipefail
 readonly DS_CTS="125 126 127 128 130"
 # The containers that take both cards; the others take GPU 2 alone. A container's engine
 # config names the GPUs it uses, so a change here goes with a change there.
-readonly TWO_CARD_CTS="125 128 130"
+readonly TWO_CARD_CTS="125 126 128 130"
 # The containers whose engine uses Vulkan (RADV) rather than ROCm: `take` counts the GPUs
 # Vulkan lists there, and ROCm's elsewhere.
 readonly VULKAN_CTS="130"
