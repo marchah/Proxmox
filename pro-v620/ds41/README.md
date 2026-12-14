@@ -76,7 +76,8 @@ Engine builds and CT 125's service come from strata-v620 (`tools/v620/build-stra
 come in as `git bundle`s (`build-tree.sh`). CT 125's server config lives in CT 125 only, in
 `/home/agent/strata-serve/deepseek41.json`; strata-v620's baseline, "Serving on one V620
 (CT 125, from 2026-10-31)", records how it was set up; the config adds `--gpus 0,1`
-since 2026-12-07 and `"idle_unload_s": 1800` since 2026-12-13.
+since 2026-12-07, `"idle_unload_s": 1800` since 2026-12-13, and `trusted_origins` and
+`cors_origins` since 2026-12-14.
 
 ## Serving on two GPUs
 
@@ -111,7 +112,10 @@ curl -X POST -H 'Content-Type: application/json' -d '{}' http://192.168.1.245:12
 ```
 
 `/unload` answers `409` while a request runs (`?wait=1` waits for it, up to 300 s); `/load`
-returns once the model is loaded (125 s). On 2026-12-13, idle, the host drew 134.0 W at the
+returns once the model is loaded (125 s). A web page can do the same through `/v1/load` and
+`/v1/unload` only from an origin in the config's `trusted_origins` (and `cors_origins`, for the
+browser to read the answer). Both list one origin, the house's start page, for its Load and
+Unload buttons; any other web page gets `403`. On 2026-12-13, idle, the host drew 134.0 W at the
 wall loaded and 94.9 W unloaded (30 minutes each, Home Assistant's plug); the cards' own
 sensors read 6-8 W either way. strata-v620's baseline, "Serving on two V620s", has the
 measurement.
