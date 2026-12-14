@@ -24,7 +24,8 @@ Use component READMEs for deployment commands, defaults, and measurements.
 - [mimo-v26-pro/](pro-v620/mimo-v26-pro/README.md): MiMo-V2.6-Pro-RL model notes, RAM fit
   and test records; not deployed.
 - [ds41/](pro-v620/ds41/README.md): CT 125-128, DeepSeek-V4.1-Flash on Strata's engine,
-  llama.cpp and Project Maya. CT 125 serves on both GPUs; `ds41-host.sh take 125` gives it
+  llama.cpp and Project Maya. CT 125 serves on both GPUs and unloads its model after 30
+  minutes without a request (`POST /load` loads it); `ds41-host.sh take 125` gives it
   both cards, `take 126` or `take 127` gives that container GPU 2 alone for an A/B run, and
   `take 128` gives CT 128 (Maya on two cards) both.
 - [qwen4/](pro-v620/qwen4/README.md): CT 130, Qwen4-35B-A3B (Unsloth UD-Q4_K_XL, vision on)
