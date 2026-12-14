@@ -26,8 +26,9 @@ Use component READMEs for deployment commands, defaults, and measurements.
 - [ds41/](pro-v620/ds41/README.md): CT 125-128, DeepSeek-V4.1-Flash on Strata's engine,
   llama.cpp and Project Maya. CT 125 serves on both GPUs and unloads its model after 30
   minutes without a request (`POST /load` loads it); `ds41-host.sh take 125` gives it
-  both cards, `take 126` or `take 127` gives that container GPU 2 alone for an A/B run, and
-  `take 128` gives CT 128 (Maya on two cards) both.
+  both cards, `take 126` (llama.cpp) and `take 128` (Maya) give that container both cards for
+  an A/B run, and `take 127` gives CT 127 GPU 2 alone. CT 126 and CT 127 were destroyed on
+  2026-12-08; CT 126 was created again on 2026-12-14 for llama.cpp on both cards.
 - [qwen4/](pro-v620/qwen4/README.md): CT 130, Qwen4-35B-A3B (Unsloth UD-Q4_K_XL, vision on)
   on llama.cpp's Vulkan build for coding agents. It held both cards for its test from
   2026-12-09 to 2026-12-12 and is stopped; `ds41-host.sh take 130` gives it both cards and
@@ -74,7 +75,7 @@ The ROMED8-2T has two V620s on CPU-direct Gen4 x16 slots:
 
 | PCI address | Workload | Blower |
 | --- | --- | --- |
-| `0000:03:00.0` | CT 125 `strata-deepseek`, with GPU 2; CT 128 for A/B runs, after `ds41-host.sh take 128`; CT 130 `qwen4`, with GPU 2, after `take 130`; idle during an A/B run on CT 126 or CT 127 | FAN5 |
+| `0000:03:00.0` | CT 125 `strata-deepseek`, with GPU 2; CT 126 or CT 128 for A/B runs, after `ds41-host.sh take 126` or `take 128`; CT 130 `qwen4`, with GPU 2, after `take 130`; idle during an A/B run on CT 127 | FAN5 |
 | `0000:83:00.0` | CT 125 `strata-deepseek`; CT 126, CT 127 or CT 128 for A/B runs, after `ds41-host.sh take 126`, `take 127` or `take 128`; CT 130 `qwen4`, with GPU 1, after `take 130` | FAN4 |
 
 - The two cards are not interchangeable for measurements: compare a result only with
@@ -83,13 +84,13 @@ The ROMED8-2T has two V620s on CPU-direct Gen4 x16 slots:
   destination node name. `cardN` numbering can change after hardware/kernel changes;
   follow the recovery procedure in `pro-v620/README.md`.
 - Verify the runtime sees the expected number of devices and the intended cards hold the
-  model: ROCm lists two GPUs in CT 125 or CT 128 and one in CT 126 or CT 127, and RADV two in
+  model: ROCm lists two GPUs in CT 125, CT 126 or CT 128 and one in CT 127, and RADV two in
   CT 130, which `ds41-host.sh take` checks; RADV lists one in a one-card llama.cpp container such
   as a rebuilt CT 120. In CT 130 `Vulkan0` is GPU 1 (`0000:03:00.0`). CT 120's startup
   guard catches CPU fallback, but not GTT spill. Read free VRAM and GTT together after a
   real request.
-- No two containers may own the same card. `ds41/ds41-host.sh` gives CT 125, CT 128 or CT 130 both cards,
-  or CT 126 or CT 127 GPU 2 alone with GPU 1's DRM nodes denied, releases the others, and
+- No two containers may own the same card. `ds41/ds41-host.sh` gives CT 125, CT 126, CT 128 or CT 130
+  both cards, or CT 127 GPU 2 alone with GPU 1's DRM nodes denied, releases the others, and
   changes passthrough, `onboot` and the watchdog service map together. It refuses while a
   rebuilt CT 120 holds a card it would hand over. `ct120-cutover.sh`, `strata/use-engine.sh`
   and `glm53-flash/ct123-test-host.sh` moved cards to and from CT 123 and are retired with it.
