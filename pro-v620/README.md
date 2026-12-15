@@ -16,10 +16,10 @@ Qwen3.6-35B-A3B on `0000:03:00.0` until it was removed on 2026-12-07.
 [CT 120](#ct-120-provisioning) below records its settings and measurements, and how to
 rebuild or restore it.
 
-CT 126 `ds41-llama` and CT 127 `ds41-maya` take `0000:83:00.0` alone, only for A/B runs
-(`ds41/ds41-host.sh take 126` or `take 127`), and are stopped otherwise; `0000:03:00.0` is
-idle meanwhile. CT 128 `ds41-maya2` takes both cards for its A/B runs (`take 128`). `take 125`
-gives CT 125 both cards back. CT 123 `gpu2`
+CT 126 `ds41-llama` (llama.cpp) and CT 128 `ds41-maya2` take both cards for their A/B runs
+(`ds41/ds41-host.sh take 126` or `take 128`), and are stopped otherwise. CT 127 `ds41-maya`
+took `0000:83:00.0` alone (`take 127`) until it was destroyed on 2026-12-08. `take 125` gives
+CT 125 both cards back. CT 123 `gpu2`
 served [Qwen3.8-Flash-Next](qwen38-flash-next/README.md) on that card from 2026-09-18 to
 2026-10-31; that setup is retired, and CT 123 was removed on 2026-12-03.
 
@@ -211,8 +211,9 @@ both, in alternating order, and samples each card's clocks, power and temperatur
 ## Backend and power
 
 Vulkan/RADV is the supported backend for llama.cpp. ROCm 10 also runs in an LXC, on the
-host's in-tree `amdgpu`: CT 125's Strata engine uses ROCm 10.2, CT 126 and CT 127 use
-ROCm 10.1, and CT 128 the newest series when it is created ([ds41](ds41/README.md)). Flash-Next's Strata engine ran ROCm 10.0 in CT 123
+host's in-tree `amdgpu`: CT 125's Strata engine uses ROCm 10.2, and CT 126 and CT 128 the
+newest series when they were created ([ds41](ds41/README.md)); CT 126 builds llama.cpp for
+both Vulkan and HIP. Flash-Next's Strata engine ran ROCm 10.0 in CT 123
 ([strata](strata/README.md)).
 The llama.cpp comparison below ran ROCm 10.0 in a passthrough VM with AMD's
 `amdgpu-dkms`, measured 2026-10-01 on `b11018` ([rocm-ab](rocm-ab/README.md)):

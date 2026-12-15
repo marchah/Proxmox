@@ -3,8 +3,8 @@
 Four unprivileged LXCs run DeepSeek-V4.1-Flash-1017 engines on the V620s. One of them holds
 the cards at a time. CT 125 has served the model since 2026-10-31, on both cards, GPU 2
 (`0000:83:00.0`) and GPU 1 (`0000:03:00.0`), since 2026-12-07, apart from 2026-12-09 to
-2026-12-12, when CT 130 ([../qwen4/](../qwen4/README.md)) held them. CT 126 and CT 127 take GPU 2 alone,
-and CT 128 both cards, only for A/B runs; they are stopped otherwise. CT 125's engine is upstream
+2026-12-12, when CT 130 ([../qwen4/](../qwen4/README.md)) held them. CT 126 and CT 128 take both
+cards, and CT 127 GPU 2 alone, only for A/B runs; they are stopped otherwise. CT 125's engine is upstream
 [Strata](https://github.com/Niko1221/Strata)'s `strata-dsv41` with the gfx1030 patches of the
 private fork [marchah/strata-v620](https://github.com/marchah/strata-v620). Upstream removed the
 DeepSeek engine in 0.2.14 (2026-11-11), so the fork stays on `9b7a1d84f`, the last upstream commit
@@ -18,13 +18,16 @@ llama.cpp on the same file (strata-ds41 #211). The strata-ds41 fork and its deve
 container, CT 124, were retired on 2026-11-02. CT 127 was created on 2026-11-17 to compare
 [Project Maya](https://github.com/mw00/project-maya)'s DeepSeek engine, which Strata's was
 ported from, with CT 125 on the same file. CT 128 runs a newer Maya release on both cards, to
-compare with CT 125 on two cards; CT 127 stays the one-card reference.
+compare with CT 125 on two cards. CT 126 and CT 127 were destroyed on 2026-12-08. CT 126 was
+created again on 2026-12-14, with Mesa's RADV beside ROCm, to compare llama.cpp on both cards,
+HIP and Vulkan, with CT 125 (strata-v620's baseline, "llama.cpp on two cards"). Its provisioner
+and `install-maya.sh` create CT 127 again.
 
 | CT | Hostname | Runs | Guest firewall |
 | --- | --- | --- | --- |
 | 125 | `ds41-strata` | `strata-deepseek.service`: Strata's server (`serve/server.py`) with `strata-dsv41` on both cards, UD-Q4_K_XL with the DSpark drafter and the vision tower, 256K context, OpenAI-compatible API on `:1234`, no API key | None: it serves the LAN |
-| 126 | `ds41-llama` | llama.cpp, the comparison engine; started only for a run | SSH in from the LAN; out, DNS to the router and the internet |
-| 127 | `ds41-maya` | Project Maya's `maya-ds4` (v1.1.65) on UD-Q4_K_XL on GPU 2, `maya-deepseek.service` (disabled) on `:1234`; started only for a run | the same as CT 126 |
+| 126 | `ds41-llama` | llama.cpp on both cards, its HIP and Vulkan builds, the comparison engine; started only for a run, its server a transient unit of strata-v620's harness on `:1234` | SSH in from the LAN; out, DNS to the router and the internet |
+| 127 | `ds41-maya` | Destroyed on 2026-12-08. Was Project Maya's `maya-ds4` (v1.1.65) on UD-Q4_K_XL on GPU 2, `maya-deepseek.service` (disabled) on `:1234` | the same as CT 126 |
 | 128 | `ds41-maya2` | Project Maya's `maya-ds4` (v1.2.5) on UD-Q4_K_XL on both cards (`--tp 2`), `maya-deepseek.service` (disabled) on `:1234`; started only for a run | the same as CT 126 |
 
 The guest rules apply only while the datacenter firewall is on, and it stays off.
@@ -47,6 +50,7 @@ VMID=128 ./install-maya.sh           # CT 128: the same, Maya v1.2.5 on both car
 | --- | --- |
 | Template | The newest build of Ubuntu 24.04's standard template (`UBUNTU_RELEASE`) |
 | ROCm | The newest `amdrocm-core-dev<series>-gfx1030` in AMD's repository, from the path for the container's Ubuntu release; under `/opt/rocm/core-<series>`, on every login's paths. A re-run keeps the newest series a container has; a newer series installs beside it by hand (`apt-get install amdrocm-core-dev<series>-gfx1030`). |
+| Vulkan | CT 126 only (`VULKAN=1`, its default): Mesa's RADV from the kisak PPA, as CT 130 has it, and ggml's Vulkan build tools (`glslc`, `libvulkan-dev`, `spirv-headers`) |
 | CPUs | `lxc.cgroup2.cpuset.cpus: 8-31,40-63` (cores 8-31 and their SMT siblings), `cores: 48`, the same set in all four. Strata's engine pins one thread per physical core. Other guests, such as CT 121, keep cores 0-7: Proxmox's balancer moves `cores` guests off the CPUs of a running container with its own cpuset. |
 | Memory | 64 GiB without a card; `take` raises it (see below); swap 0 |
 | Disk | 100 GB on `local-lvm` |
@@ -63,13 +67,11 @@ tmpfs /mnt/ds41-telemetry tmpfs size=64m,mode=0755,nosuid,nodev,noexec,x-systemd
 ```
 
 `dpkg -l 'amdrocm-core-dev*'` in a container shows its ROCm series. CT 125 serves on ROCm 10.2,
-from `/opt/rocm/core-10.2`. CT 126 has 10.1.0-3 beside 10.0.0-4, both held, and runs 10.1: its
-profile and `/opt/rocm/*` alternatives name `/opt/rocm/core-10.1` since 2026-11-03 (with a
-llama.cpp build for 10.1). `rocm-smi` and the profiler tools come only with 10.0 and stay on
-it. strata-v620's baseline, "ROCm 10.1", has the measurements; its builds carry their series as `DT_RPATH`,
-because the two series share sonames, and a 10.0 build without one needs
-`LD_LIBRARY_PATH=/opt/rocm/core-10.0/lib` to run on 10.0. CT 127, created after 10.1 came out, has
-10.1.0-3 only.
+from `/opt/rocm/core-10.2`, and CT 126, created again on 2026-12-14, has 10.2.0-2 only, the same
+series. Builds carry their series as `DT_RPATH`, because the series share sonames, so a build
+runs on the series it was built for whatever the shell names (strata-v620's baseline, "ROCm
+10.1", has the measurements of 10.1 against 10.0). CT 126's RADV is Mesa 26.3.2 from the kisak
+PPA.
 
 Engine builds and CT 125's service come from strata-v620 (`tools/v620/build-strata.sh`,
 `build-llama.sh`, `build-tree.sh`, `serving.env`). Without GitHub credentials, engine commits
@@ -133,18 +135,18 @@ detects a silent engine, writes a backtrace to `STRATA_HANG_BT` and ends the eng
 
 | Command | Cards | GPU 1's DRM nodes | Watchdog map | Checked |
 | --- | --- | --- | --- | --- |
-| `take 125`, `take 128` | GPU 2 and GPU 1 | passed in | both cards to `<ct>:@container` | ROCm lists 2 GPUs |
+| `take 125`, `take 126`, `take 128` | GPU 2 and GPU 1 | passed in | both cards to `<ct>:@container` | ROCm lists 2 GPUs |
 | `take 130` | GPU 2 and GPU 1 | passed in | both cards to `130:@container` | Vulkan lists 2 discrete GPUs |
-| `take 126`, `take 127` | GPU 2 | denied | GPU 2 to `<ct>:@container`; GPU 1 idle, no entry | ROCm lists 1 GPU |
+| `take 127` | GPU 2 | denied | GPU 2 to `127:@container`; GPU 1 idle, no entry | ROCm lists 1 GPU |
 
 CT 130 `qwen4` (Qwen4-35B-A3B on llama.cpp's Vulkan build, [../qwen4/](../qwen4/README.md))
 shares the cards with the DeepSeek containers through this script, so one script knows every
 container that can hold them. `take 130` stops CT 125; `take 125` stops CT 130.
 
 CT 125 is the cards' default holder, so `take 125` ends an A/B run on CT 126, CT 127 or CT 128.
-An A/B run gives CT 126 or CT 127 GPU 2 alone, as in their earlier runs, so its results compare
-with those, and with CT 125's one-card runs, not with CT 125 on two cards. CT 128 takes both
-cards, like CT 125 (`TWO_CARD_CTS`), so its runs compare with CT 125's two-card ones.
+CT 126 and CT 128 take both cards, like CT 125 (`TWO_CARD_CTS`), so their runs compare with CT
+125's two-card ones. CT 126 took GPU 2 alone before it was destroyed; those runs compare with CT
+125's one-card ones. An A/B run gives CT 127 GPU 2 alone, as in its earlier runs.
 
 `take` releases the other containers: stopped, autostart off, 64 GiB, no GPU
 entries and no deny rules. It rewrites the thermal watchdog's map for the cards it hands

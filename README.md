@@ -36,9 +36,10 @@ from CT 120 `llamacpp` until CT 120 was removed on 2026-12-07: llama.cpp on Vulk
 262k context in two slots. [pro-v620/](pro-v620/README.md) records its settings and how to
 rebuild or restore it.
 
-CT 126 `ds41-llama` (llama.cpp) and CT 127 `ds41-maya` (Project Maya) take GPU 2 alone, only
-for A/B runs, and are stopped otherwise; GPU 1 is idle meanwhile. CT 128 `ds41-maya2` (a newer
-Project Maya) takes both cards, also only for A/B runs. From 2026-09-18 to
+CT 126 `ds41-llama` (llama.cpp, HIP and Vulkan) and CT 128 `ds41-maya2` (a newer Project Maya)
+take both cards, only for A/B runs, and are stopped otherwise. CT 127 `ds41-maya` (Project Maya
+on GPU 2 alone) was destroyed on 2026-12-08, as was CT 126, which was created again on
+2026-12-14. From 2026-09-18 to
 2026-10-31 GPU 2 served Qwen3.8-Flash-Next (180B total, 6B active) from CT 123, with part of
 the experts in system RAM. That setup is retired: CT 123 was removed on 2026-12-03
 ([qwen38-flash-next/](pro-v620/qwen38-flash-next/README.md)).
@@ -145,8 +146,7 @@ stream and about 80 t/s total at four concurrent streams. LM Studio on the same 
 | ID | Name | Service | Guide |
 | --- | --- | --- | --- |
 | CT 125 | `ds41-strata` | DeepSeek-V4.1-Flash on upstream Strata's engine (`strata-dsv41`) on both GPUs, API `:1234` | [ds41/](pro-v620/ds41/README.md) |
-| CT 126 | `ds41-llama` | DeepSeek-V4.1-Flash on llama.cpp, the comparison engine; started only for a run, on GPU 2 | [ds41/](pro-v620/ds41/README.md) |
-| CT 127 | `ds41-maya` | DeepSeek-V4.1-Flash on Project Maya's engine (`maya-ds4`, v1.1.65), the comparison engine; started only for a run, on GPU 2 | [ds41/](pro-v620/ds41/README.md) |
+| CT 126 | `ds41-llama` | DeepSeek-V4.1-Flash on llama.cpp (HIP and Vulkan), the comparison engine; started only for a run, on both GPUs | [ds41/](pro-v620/ds41/README.md) |
 | CT 128 | `ds41-maya2` | DeepSeek-V4.1-Flash on Project Maya's engine (`maya-ds4`, v1.2.5), the comparison engine; started only for a run, on both GPUs | [ds41/](pro-v620/ds41/README.md) |
 | CT 130 | `qwen4` | Qwen4-35B-A3B on llama.cpp's Vulkan build, for coding agents on both GPUs, API `:1234`; stopped, test done 2026-12-11; `ds41-host.sh take 130` gives it the cards | [qwen4/](pro-v620/qwen4/README.md) |
 | CT 200 | `bench-runner` | Disposable OpenAI-compatible endpoint benchmarks | [bench-runner/](bench-runner/README.md) |

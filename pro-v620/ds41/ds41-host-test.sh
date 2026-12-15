@@ -3,8 +3,8 @@
 #
 # Drives the real script against a mocked `pct`/`systemctl` and checks, after each step and
 # after a simulated reboot, that one container at most holds the cards: both for CT 125,
-# CT 128 and CT 130 (Qwen4, Vulkan), GPU 2 alone for CT 126 and CT 127, with GPU 1's DRM
-# nodes denied. It also checks
+# CT 126 (llama.cpp), CT 128 and CT 130 (Qwen4, Vulkan), GPU 2 alone for CT 127, with GPU 1's
+# DRM nodes denied. It also checks
 # that only the card holder starts at boot, that the watchdog map names the holder on each
 # card it holds and nothing on an idle GPU 1, that `take 125` on the live two-card setup
 # changes nothing, and that nothing acts on CT 120 or CT 123, which were removed on
@@ -166,7 +166,7 @@ owns() {  # <ct> [GPU 1 map entry]: <ct> alone holds its cards, alone autostarts
   if grep -qE '(^| )12[03]( |$)' "$T/pct.log"; then bad "pct was run on CT 120 or CT 123"; else ok "nothing acts on CT 120 or CT 123"; fi
   if [ "$(holders renderD128)" = "$ct " ]; then ok "only CT $ct holds GPU 2"; else bad "GPU 2 holders: $(holders renderD128)"; fi
   if [ "$(autostart)" = "$ct " ]; then ok "only CT $ct starts at boot"; else bad "autostart: $(autostart)"; fi
-  if [ "$ct" = 125 ] || [ "$ct" = 128 ] || [ "$ct" = 130 ]; then   # (the two-card containers)
+  if [ "$ct" != 127 ]; then   # (the two-card containers: all but CT 127)
     if [ "$(holders renderD129)" = "$ct " ]; then ok "only CT $ct holds GPU 1"; else bad "GPU 1 holders: $(holders renderD129)"; fi
     if [ "$(devs "$ct")" = "$(two_card_devs)" ]; then ok "CT $ct: /dev/kfd, then GPU 2's and GPU 1's nodes at their real names"
     else bad "CT $ct entries: $(devs "$ct" | paste -sd' ' -)"; fi
@@ -214,11 +214,11 @@ else
   bad "status does not show the two-card state"; tail_log
 fi
 
-echo "=== 2. take 126 releases the two-card CT 125: GPU 2 only, GPU 1 idle ==="
-if run take 126; then ok "take 126 succeeded: ROCm lists 1 GPU"; else bad "take 126 exited non-zero"; tail_log; fi
-owns 126
-running 126
-memory_is 126
+echo "=== 2. take 127 releases the two-card CT 125: GPU 2 only, GPU 1 idle ==="
+if run take 127; then ok "take 127 succeeded: ROCm lists 1 GPU"; else bad "take 127 exited non-zero"; tail_log; fi
+owns 127
+running 127
+memory_is 127
 
 echo "=== 3. simulated host reboot: only the owner comes back ==="
 for ct in 125 126 127 128 130; do
@@ -226,15 +226,15 @@ for ct in 125 126 127 128 130; do
   [ "$(onboot "$ct")" = 1 ] && echo running >"$T/status.$ct"
 done
 up=""; for ct in 125 126 127 128 130; do [ "$(cat "$T/status.$ct")" = running ] && up+="$ct "; done
-if [ "$up" = "126 " ]; then ok "only CT 126 runs after the reboot"; else bad "running after reboot: $up"; fi
+if [ "$up" = "127 " ]; then ok "only CT 127 runs after the reboot"; else bad "running after reboot: $up"; fi
 
-echo "=== 3b. take 127 moves GPU 2 from CT 126 ==="
-if run take 127; then ok "take 127 succeeded"; else bad "take 127 exited non-zero"; tail_log; fi
-owns 127
-running 127
-memory_is 127
+echo "=== 3b. take 126 from the one-card CT 127: both cards to CT 126 (llama.cpp) ==="
+if run take 126; then ok "take 126 succeeded: ROCm lists 2 GPUs"; else bad "take 126 exited non-zero"; tail_log; fi
+owns 126
+running 126
+memory_is 126
 
-echo "=== 3c. take 128 from the one-card CT 127: both cards to CT 128 ==="
+echo "=== 3c. take 128 from the two-card CT 126: both cards to CT 128 ==="
 if run take 128; then ok "take 128 succeeded: ROCm lists 2 GPUs"; else bad "take 128 exited non-zero"; tail_log; fi
 owns 128
 running 128
@@ -298,7 +298,8 @@ rm -rf "$T"
 echo "=== 7. take fails when ROCm lists the wrong number of GPUs ==="
 new_host
 if MOCK_ROCM_GPUS=1 run take 125; then bad "take 125 accepted one GPU"; else ok "take 125 refused one GPU"; fi
-if MOCK_ROCM_GPUS=2 run take 126; then bad "take 126 accepted two GPUs"; else ok "take 126 refused two GPUs"; fi
+if MOCK_ROCM_GPUS=1 run take 126; then bad "take 126 accepted one GPU"; else ok "take 126 refused one GPU"; fi
+if MOCK_ROCM_GPUS=2 run take 127; then bad "take 127 accepted two GPUs"; else ok "take 127 refused two GPUs"; fi
 if MOCK_ROCM_GPUS=1 run take 128; then bad "take 128 accepted one GPU"; else ok "take 128 refused one GPU"; fi
 rm -rf "$T"
 
@@ -319,6 +320,7 @@ if run take 125; then bad "took GPU 2 while a rebuilt CT 120 held it"; else ok "
 echo "lxc.mount.entry: /dev/dri/by-path/pci-${GPU1}-render dev/dri/renderD129 none bind,optional,create=file" >"$T/lxc/120.conf"
 cp "$T/lxc/120.conf" "$T/lxc.before/120.conf"
 if run take 125; then bad "took GPU 1 while a rebuilt CT 120 held it"; else ok "take 125 refused while a rebuilt CT 120 holds GPU 1"; fi
+if run take 126; then bad "took GPU 1 while a rebuilt CT 120 held it"; else ok "take 126 refused while a rebuilt CT 120 holds GPU 1"; fi
 if diff -r "$T/lxc.before" "$T/lxc" >/dev/null && diff -q "$T/wd.before" "$T/wd.env" >/dev/null; then
   ok "configs and map untouched"
 else
@@ -327,12 +329,12 @@ fi
 if [ -s "$T/systemctl.log" ]; then bad "systemctl: $(cat "$T/systemctl.log")"; else ok "watchdog not restarted"; fi
 rm -rf "$T"
 
-echo "=== 9. take 126 beside a rebuilt CT 120 on GPU 1 keeps CT 120's map entry ==="
+echo "=== 9. take 127 beside a rebuilt CT 120 on GPU 1 keeps CT 120's map entry ==="
 new_host
 echo "lxc.mount.entry: /dev/dri/by-path/pci-${GPU1}-render dev/dri/renderD129 none bind,optional,create=file" >"$T/lxc/120.conf"
 echo "GPU_SERVICE_MAP=${GPU1}=120:llamacpp" >"$T/wd.env"
-if run take 126; then ok "take 126 succeeded"; else bad "take 126 exited non-zero"; tail_log; fi
-owns 126 "${GPU1}=120:llamacpp"
+if run take 127; then ok "take 127 succeeded"; else bad "take 127 exited non-zero"; tail_log; fi
+owns 127 "${GPU1}=120:llamacpp"
 rm -rf "$T"
 
 echo "=== 10. take 130 from the live two-card CT 125: both cards to CT 130 (Vulkan) ==="

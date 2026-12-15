@@ -8,12 +8,13 @@ set -Eeuo pipefail
 ENGINE="${1:-}"
 case "${ENGINE}" in
   # CT 125 serves its API to the LAN on :1234, without guest firewall rules.
-  strata) DEFAULT_VMID=125; DEFAULT_HOSTNAME=ds41-strata; DEFAULT_FIREWALL=0; DEFAULT_KEYS_FROM=126 ;;
-  llama) DEFAULT_VMID=126; DEFAULT_HOSTNAME=ds41-llama; DEFAULT_FIREWALL=1; DEFAULT_KEYS_FROM=125 ;;
-  maya) DEFAULT_VMID=127; DEFAULT_HOSTNAME=ds41-maya; DEFAULT_FIREWALL=1; DEFAULT_KEYS_FROM=125 ;;
+  strata) DEFAULT_VMID=125; DEFAULT_HOSTNAME=ds41-strata; DEFAULT_FIREWALL=0; DEFAULT_KEYS_FROM=126; DEFAULT_VULKAN=0 ;;
+  # CT 126 builds llama.cpp for both of ggml's GPU backends on these cards, HIP and Vulkan.
+  llama) DEFAULT_VMID=126; DEFAULT_HOSTNAME=ds41-llama; DEFAULT_FIREWALL=1; DEFAULT_KEYS_FROM=125; DEFAULT_VULKAN=1 ;;
+  maya) DEFAULT_VMID=127; DEFAULT_HOSTNAME=ds41-maya; DEFAULT_FIREWALL=1; DEFAULT_KEYS_FROM=125; DEFAULT_VULKAN=0 ;;
   # CT 128: Project Maya on both cards (--tp 2), beside CT 127's one-card reference.
-  maya2) DEFAULT_VMID=128; DEFAULT_HOSTNAME=ds41-maya2; DEFAULT_FIREWALL=1; DEFAULT_KEYS_FROM=125 ;;
-  *) DEFAULT_VMID=""; DEFAULT_HOSTNAME=""; DEFAULT_FIREWALL=1; DEFAULT_KEYS_FROM="" ;;
+  maya2) DEFAULT_VMID=128; DEFAULT_HOSTNAME=ds41-maya2; DEFAULT_FIREWALL=1; DEFAULT_KEYS_FROM=125; DEFAULT_VULKAN=0 ;;
+  *) DEFAULT_VMID=""; DEFAULT_HOSTNAME=""; DEFAULT_FIREWALL=1; DEFAULT_KEYS_FROM=""; DEFAULT_VULKAN=0 ;;
 esac
 VMID="${VMID:-${DEFAULT_VMID}}"
 LXC_HOSTNAME="${LXC_HOSTNAME:-${DEFAULT_HOSTNAME}}"
@@ -52,6 +53,8 @@ TELEMETRY_DIR="${TELEMETRY_DIR:-/mnt/ds41-telemetry}"
 # The newest amdrocm-core-dev<series>-<ROCM_GFX> in AMD's repository. A container that has
 # one keeps it: a newer series installs beside it under its own /opt/rocm/core-<series>.
 ROCM_GFX="${ROCM_GFX:-gfx1030}"
+# 1: also Mesa's RADV from the kisak PPA and what ggml's Vulkan build needs (CT 126).
+VULKAN="${VULKAN:-${DEFAULT_VULKAN}}"
 
 AGENT_USER="${AGENT_USER:-agent}"
 AGENT_UID="${AGENT_UID:-1000}"
@@ -78,15 +81,16 @@ the Proxmox host as root.
 
 Creates an unprivileged Ubuntu LXC (the newest UBUNTU_RELEASE template) with the newest
 ROCm for ROCM_GFX, build tools, the user `agent` (passwordless sudo inside the container,
-groups video and render) and key-only sshd. The agent's authorized_keys are copied from
+groups video and render) and key-only sshd. CT 126 (VULKAN=1) also gets Mesa's RADV from the
+kisak PPA and the Vulkan build tools (glslc, the headers, SPIRV-Headers). The agent's authorized_keys are copied from
 another engine container (KEYS_FROM_VMID: CT 126 for CT 125, else CT 125), plus
 AGENT_SSH_PUBKEY. No GitHub credentials: results come back through /models-dev. The model
 store is mounted read-only at /models, the
 owner telemetry read-only at /owner-telemetry, and /models-dev is writable. The containers
 share the CPUs in CPUSET.
 
-No card is attached here: only one of CT 125-128 holds the cards, both for CT 125 and
-CT 128 and GPU 2 alone for the others, and ds41-host.sh moves them with the thermal
+No card is attached here: only one of CT 125-128 holds the cards, both for CT 125, CT 126
+and CT 128 and GPU 2 alone for CT 127, and ds41-host.sh moves them with the thermal
 watchdog's map.
 
 Re-running is safe: an existing container is configured, not recreated, and keeps its
@@ -278,13 +282,34 @@ series="${pkg#amdrocm-core-dev}"; series="${series%-"${ROCM_GFX}"}"
 root="/opt/rocm/core-${series}"
 [ -d "$root/lib" ] || { echo "FATAL: ${root}/lib missing after the install" >&2; exit 1; }
 
-# No Vulkan workload shares this container, so ROCm can sit on every login's paths.
+# ROCm sits on every login's paths. CT 126's Vulkan builds run from units that read no login
+# profile, and its HIP builds carry their series as DT_RPATH.
 cat >/etc/profile.d/rocm.sh <<PROFILE
 export ROCM_PATH=${root}
 export PATH="\${ROCM_PATH}/bin:\${PATH}"
 export LD_LIBRARY_PATH="\${ROCM_PATH}/lib\${LD_LIBRARY_PATH:+:\${LD_LIBRARY_PATH}}"
 PROFILE
 echo "rocm: ${pkg} $(dpkg-query -W -f='${Version}' "$pkg") at ${root}"
+CONTAINER_SCRIPT
+}
+
+# Mesa from the kisak PPA (noble ships 25.2; the PPA tracks 26.x), as CT 130 has it. Without
+# the libglvnd/EGL stack the loader can report no Vulkan device (llama.cpp #16138). glslc,
+# libvulkan-dev and spirv-headers are what upstream's own Ubuntu 24.04 runner installs to
+# build ggml's Vulkan backend.
+install_vulkan() {
+  [[ ${VULKAN} == 1 ]] || return 0
+  log "Mesa RADV (kisak PPA) and the Vulkan build tools"
+  pct exec "${VMID}" -- bash -s <<'CONTAINER_SCRIPT'
+set -Eeuo pipefail
+export DEBIAN_FRONTEND=noninteractive
+apt-get install -y -q --no-install-recommends software-properties-common
+add-apt-repository -y ppa:kisak/kisak-mesa
+apt-get install -y -q mesa-vulkan-drivers libvulkan1 vulkan-tools libglvnd0 libgl1 libglx0 libegl1 \
+  libvulkan-dev glslc spirv-headers
+icd="$(ls /usr/share/vulkan/icd.d/radeon_icd*.json 2>/dev/null | head -1)"
+[ -n "$icd" ] || { echo "FATAL: no RADV ICD after the install" >&2; exit 1; }
+echo "radv: $(dpkg-query -W -f='${Version}' mesa-vulkan-drivers) ($icd)"
 CONTAINER_SCRIPT
 }
 
@@ -385,6 +410,7 @@ main() {
   write_guest_firewall
   start_container
   install_packages
+  install_vulkan
   create_agent_user
   configure_ssh
   print_summary
