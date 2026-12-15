@@ -122,6 +122,19 @@ the same package power without reading memory, though it cut the engine's cores'
 As built, the engine cannot use NPS4: it splits experts into at most two parts and binds part `X` to Linux node `X`,
 while under NPS4 CT 125's cores sit on nodes 1–3.
 
+## `ksmtuned` and large models
+
+Proxmox's `ksmtuned` checks the VMs' memory every 60 s with `ps -C kvm -o pss`. For `pss`, `ps` walks the page
+tables of every process, VM or not, holding each one's memory-map lock. With DeepSeek-V4.1-Flash mapped in 4 KiB
+pages (llama.cpp in CT 126, build b13171, both GPUs, 2026-12-15) that took over 5 s and stopped generation for as
+long; Strata's huge pages take 0.2 s. `/etc/ksmtuned.conf` on the host therefore has:
+
+```bash
+KSM_PS_METRIC=rss
+```
+
+Apply a change with `systemctl restart ksmtuned`. With `rss` the check takes 0.03 s.
+
 ## DIMM thermal throttle
 
 When the hottest DIMM reads 66 °C on the BMC (`TEMP_CPU1_DDR4A`–`H`), memory
