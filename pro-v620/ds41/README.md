@@ -1,6 +1,6 @@
 # DeepSeek-V4.1-Flash containers (CT 125-128)
 
-Four unprivileged LXCs run DeepSeek-V4.1-Flash-1017 engines on the V620s. One of them holds
+Four unprivileged LXCs run DeepSeek-V4.1-Flash engines on the V620s. One of them holds
 the cards at a time. CT 125 has served the model since 2026-10-31, on both cards, GPU 2
 (`0000:83:00.0`) and GPU 1 (`0000:03:00.0`), since 2026-12-07, apart from 2026-12-09 to
 2026-12-12, when CT 130 ([../qwen4/](../qwen4/README.md)) held them. CT 126 and CT 128 take both
@@ -25,7 +25,7 @@ and `install-maya.sh` create CT 127 again.
 
 | CT | Hostname | Runs | Guest firewall |
 | --- | --- | --- | --- |
-| 125 | `ds41-strata` | `strata-deepseek.service`: Strata's server (`serve/server.py`) with `strata-dsv41` on both cards, UD-Q4_K_XL with the DSpark drafter and the vision tower, 256K context, OpenAI-compatible API on `:1234`, no API key | None: it serves the LAN |
+| 125 | `ds41-strata` | `strata-deepseek.service`: Strata's server (`serve/server.py`) with `strata-dsv41` on both cards, 1214's UD-Q4_K_XL (since 2026-12-17) with the DSpark drafter and the vision tower, 256K context, OpenAI-compatible API on `:1234`, no API key | None: it serves the LAN |
 | 126 | `ds41-llama` | llama.cpp on both cards, its HIP and Vulkan builds, the comparison engine; started only for a run, its server a transient unit of strata-v620's harness on `:1234` | SSH in from the LAN; out, DNS to the router and the internet |
 | 127 | `ds41-maya` | Destroyed on 2026-12-08. Was Project Maya's `maya-ds4` (v1.1.65) on UD-Q4_K_XL on GPU 2, `maya-deepseek.service` (disabled) on `:1234` | the same as CT 126 |
 | 128 | `ds41-maya2` | Project Maya's `maya-ds4` (v1.2.5) on UD-Q4_K_XL on both cards (`--tp 2`), `maya-deepseek.service` (disabled) on `:1234`; started only for a run | the same as CT 126 |
@@ -78,8 +78,8 @@ Engine builds and CT 125's service come from strata-v620 (`tools/v620/build-stra
 come in as `git bundle`s (`build-tree.sh`). CT 125's server config lives in CT 125 only, in
 `/home/agent/strata-serve/deepseek41.json`; strata-v620's baseline, "Serving on one V620
 (CT 125, from 2026-10-31)", records how it was set up; the config adds `--gpus 0,1`
-since 2026-12-07, `"idle_unload_s": 1800` since 2026-12-13, and `trusted_origins` and
-`cors_origins` since 2026-12-14.
+since 2026-12-07, `"idle_unload_s": 1800` since 2026-12-13, `trusted_origins` and
+`cors_origins` since 2026-12-14, and 1214's pack and tokenizer since 2026-12-17.
 
 ## Serving on two GPUs
 
@@ -98,6 +98,10 @@ The deployment check, on 2026-12-07 after `--gpus 0,1`:
 | GTT | about 14-88 MiB |
 | Smoke run, not a benchmark | 15 requests, no hang. Warm, the 512-token essay decoded at 26.7 t/s and a 4.8K-token read went at 211 t/s. |
 | Peak junction | 58 °C |
+
+1214's load on 2026-12-17 matched it: about 90 s, the same experts in VRAM and VRAM free, and
+14 and 80 MiB of GTT after a request. strata-v620's baseline, "DeepSeek-V4.1-Flash-1214", has
+its comparison with 1017: the same speed within the spread.
 
 After a change to the build, the model files or the engine's settings, compare a new load
 with these. `./ds41-host.sh status` shows each card's holder, watchdog entry, VRAM and GTT
@@ -195,8 +199,10 @@ scripts in strata-v620's `tools/v620/host/` (each checks size and SHA-256):
 
 | Directory | File | Use |
 | --- | --- | --- |
-| `deepseek-v4.1-flash-1017-ud-q4_k_xl` | Unsloth UD-Q4_K_XL, with the vision tower (`mmproj-BF16.gguf`) | served |
-| `deepseek-v4.1-flash-1017-dspark` | the DSpark drafter, Q8_0 | served |
+| `deepseek-v4.1-flash-1214-ud-q4_k_xl` | Unsloth UD-Q4_K_XL with the vision tower (`mmproj-BF16.gguf`); file 8 is the checkpoint's MXFP8 Engram table from Unsloth's `engram/` folder, in place of their Q8_0 one, which `strata-dsv41` does not read (`ds41-dl-1214-engram.sh`) | served by CT 125 since 2026-12-17 |
+| `deepseek-v4.1-flash-1214-dspark` | 1214's DSpark drafter, Q8_0 | served by CT 125 since 2026-12-17 |
+| `deepseek-v4.1-flash-1017-ud-q4_k_xl` | 1017's Unsloth UD-Q4_K_XL, with the vision tower | CT 125 until 2026-12-17; CT 126 and CT 128's runs |
+| `deepseek-v4.1-flash-1017-dspark` | 1017's DSpark drafter, Q8_0 | CT 125 until 2026-12-17; CT 126 and CT 128's runs |
 | `deepseek-v4.1-flash-1017-ud-iq1_s` | Unsloth UD-IQ1_S, the smallest file both engines read | quick checks |
 | `deepseek-v4.1-flash-1017-ista-iq2_xs` | ISTA-DASLab IQ2_XS, 2.25 bpw | comparison |
 
