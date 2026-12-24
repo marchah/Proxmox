@@ -1,14 +1,16 @@
-# DeepSeek-V4.1-Flash containers (CT 125-128)
+# DeepSeek-V4.1-Flash and NemoChonk containers (CT 125-128)
 
-Four unprivileged LXCs run DeepSeek-V4.1-Flash engines on the V620s. One of them holds
-the cards at a time. CT 125 has served the model since 2026-10-31, on both cards, GPU 2
-(`0000:83:00.0`) and GPU 1 (`0000:03:00.0`), since 2026-12-07, apart from 2026-12-09 to
+Four unprivileged LXCs, created for DeepSeek-V4.1-Flash engines on the V620s. One of them holds
+the cards at a time. CT 125 serves [NemoChonk-Nano-95B-A7B](#serving-nemochonk-ct-125) on
+llama.cpp since 2026-12-21. It served DeepSeek-V4.1-Flash from 2026-10-31 until then, and that
+service is kept, disabled. It has held both cards, GPU 2 (`0000:83:00.0`) and GPU 1
+(`0000:03:00.0`), since 2026-12-07, apart from 2026-12-09 to
 2026-12-12, when CT 130 ([../qwen4/](../qwen4/README.md)) held them. CT 126 and CT 128 take both
-cards, and CT 127 GPU 2 alone, only for A/B runs; they are stopped otherwise. CT 125's engine is upstream
+cards, and CT 127 GPU 2 alone, only for A/B runs; they are stopped otherwise. CT 125's DeepSeek engine is upstream
 [Strata](https://github.com/Niko1221/Strata)'s `strata-dsv41` with the gfx1030 patches of the
 private fork [marchah/strata-v620](https://github.com/marchah/strata-v620). Upstream removed the
 DeepSeek engine in 0.2.14 (2026-11-11), so the fork stays on `9b7a1d84f`, the last upstream commit
-that has it, and upstream releases no longer apply to CT 125. That repository
+that has it, and upstream releases no longer apply to it. That repository
 holds the builds, the serving settings, the measurements and the host scripts for runs:
 `docs/V620-BASELINE.md` and `tools/v620/`. This directory creates the containers and moves
 the cards between them.
@@ -25,7 +27,7 @@ and `install-maya.sh` create CT 127 again.
 
 | CT | Hostname | Runs | Guest firewall |
 | --- | --- | --- | --- |
-| 125 | `ds41-strata` | `strata-deepseek.service`: Strata's server (`serve/server.py`) with `strata-dsv41` on both cards, 1214's UD-Q4_K_XL (since 2026-12-17) with the DSpark drafter and the vision tower, 256K context, OpenAI-compatible API on `:1234`, no API key | None: it serves the LAN |
+| 125 | `ds41-strata` | `nemochonk-llama.service`: llama.cpp with NemoChonk on both cards, 144K context, OpenAI-compatible API on `:1234`, no API key. Disabled: `strata-deepseek.service`, Strata's server (`serve/server.py`) with `strata-dsv41` on both cards, 1214's UD-Q4_K_XL (since 2026-12-17) with the DSpark drafter and the vision tower, 256K context, on the same port | None: it serves the LAN |
 | 126 | `ds41-llama` | llama.cpp on both cards, its HIP and Vulkan builds, the comparison engine; started only for a run, its server a transient unit of strata-v620's harness on `:1234` | SSH in from the LAN; out, DNS to the router and the internet |
 | 127 | `ds41-maya` | Destroyed on 2026-12-08. Was Project Maya's `maya-ds4` (v1.1.65) on UD-Q4_K_XL on GPU 2, `maya-deepseek.service` (disabled) on `:1234` | the same as CT 126 |
 | 128 | `ds41-maya2` | Project Maya's `maya-ds4` (v1.2.5) on UD-Q4_K_XL on both cards (`--tp 2`), `maya-deepseek.service` (disabled) on `:1234`; started only for a run | the same as CT 126 |
@@ -66,24 +68,66 @@ container. The provisioner refuses to run without it; `/etc/fstab` holds:
 tmpfs /mnt/ds41-telemetry tmpfs size=64m,mode=0755,nosuid,nodev,noexec,x-systemd.before=pve-guests.service 0 0
 ```
 
-`dpkg -l 'amdrocm-core-dev*'` in a container shows its ROCm series. CT 125 serves on ROCm 10.2,
+`dpkg -l 'amdrocm-core-dev*'` in a container shows its ROCm series. Both of CT 125's engines use ROCm 10.2,
 from `/opt/rocm/core-10.2`, and CT 126, created again on 2026-12-14, has 10.2.0-2 only, the same
 series. Builds carry their series as `DT_RPATH`, because the series share sonames, so a build
 runs on the series it was built for whatever the shell names (strata-v620's baseline, "ROCm
 10.1", has the measurements of 10.1 against 10.0). CT 126's RADV is Mesa 26.3.2 from the kisak
 PPA.
 
-Engine builds and CT 125's service come from strata-v620 (`tools/v620/build-strata.sh`,
+Strata's builds and CT 125's `strata-deepseek.service` come from strata-v620 (`tools/v620/build-strata.sh`,
 `build-llama.sh`, `build-tree.sh`, `serving.env`). Without GitHub credentials, engine commits
-come in as `git bundle`s (`build-tree.sh`). CT 125's server config lives in CT 125 only, in
+come in as `git bundle`s (`build-tree.sh`). The Strata server config lives in CT 125 only, in
 `/home/agent/strata-serve/deepseek41.json`; strata-v620's baseline, "Serving on one V620
 (CT 125, from 2026-10-31)", records how it was set up; the config adds `--gpus 0,1`
 since 2026-12-07, `"idle_unload_s": 1800` since 2026-12-13, `trusted_origins` and
 `cors_origins` since 2026-12-14, and 1214's pack and tokenizer since 2026-12-17.
 
+## Serving NemoChonk (CT 125)
+
+Since 2026-12-21 CT 125 serves NemoChonk-Nano-95B-A7B-Preview with `nemochonk-llama.service`,
+under the model name `nemochonk-nano`. The unit is not in this repository: it lives in CT 125
+only, in `/etc/systemd/system/nemochonk-llama.service`, with every flag and the build folder it
+runs, and `SOURCE.txt` in that folder records the build's commits, options and checksums. The
+build is llama.cpp for HIP with an open upstream change that adds `-sm tensor` for this model.
+
+| Setting | Value |
+| --- | --- |
+| Weights | UD-Q4_K_XL, all layers on the GPUs, split over both cards (`-sm tensor`) |
+| Context | 147,456 tokens in one slot (`-np 1`), f16 KV: a second request queues |
+| Draft | The model's MTP head, Q8_0, 2 tokens (`--spec-draft-n-max 2`) |
+| Micro-batch | `-ub 256`, which leaves room for long prompts next to the draft |
+| Pictures | `mmproj-F16.gguf` on the CPU (`--no-mmproj-offload`): the cards have no room for it |
+| Idle | `--sleep-idle-seconds 1800` |
+
+On 2026-12-24, after a text, a tool-call and a picture request, each card held 30,379 of its
+30,704 MiB of VRAM, with 14 MiB (GPU 1) and 60 MiB (GPU 2) of GTT.
+
+**The model unloads after 30 minutes without a request**, so near-empty VRAM is not a fault:
+`is_sleeping` in `http://192.168.1.245:1234/props` tells. The next request loads it, in about
+15 s, and reads its whole prompt again.
+
+The model always thinks. `reasoning_effort` takes `low`, `high` (the default) or `max`;
+`medium` returns HTTP 400.
+
+### Switching between NemoChonk and DeepSeek
+
+Both services use both cards and port 1234, so stop and disable one before enabling the
+other. In CT 125, as root, to serve DeepSeek again:
+
+```bash
+systemctl disable --now nemochonk-llama
+systemctl enable --now strata-deepseek
+```
+
+`ds41-host.sh take 125` moves the cards only; the container starts whichever service is enabled.
+
 ## Serving on two GPUs
 
-Since 2026-12-07 CT 125 holds both cards and its Strata config passes `--gpus 0,1`. The rest
+This section describes `strata-deepseek.service`, DeepSeek-V4.1-Flash on Strata's engine, as
+CT 125 ran it from 2026-12-07 to 2026-12-21. It is disabled.
+
+Its Strata config passes `--gpus 0,1`. The rest
 is the one-card setup: UD-Q4_K_XL with DSpark and the vision tower, `--max-context 262144`,
 ROCm 10.2, the `r102` build, `DS4_FLOW_TP=1` and `DS4_DRAFT_VRAM=192`. The engine forms one
 tensor-parallel group over the two cards (`--tp 2`).
@@ -167,10 +211,11 @@ Without the deny rules, KFD reports GPU 1 to a one-card container as well, and R
 with `Failed to set mem policy for GPU` ([Strata README](../strata/README.md)).
 
 The container that takes both cards is `TWO_CARD_CTS` in the script's config block, not a
-`take` option: a container's engine config names the GPUs it uses, as CT 125's `--gpus 0,1`
-does, so the two change together. To give GPU 1 to another workload, such as a rebuilt
-CT 120, take 125 out of `TWO_CARD_CTS` and `--gpus 0,1` out of CT 125's config, then run
-`take 125`.
+`take` option: a container's engine config names the GPUs it uses, as `HIP_VISIBLE_DEVICES=0,1`
+does in CT 125's `nemochonk-llama.service` and `--gpus 0,1` in its Strata config, so they change
+together. To give GPU 1 to another workload, such as a rebuilt
+CT 120, take 125 out of `TWO_CARD_CTS`, give CT 125 a one-card service (NemoChonk's settings
+fill both cards; Strata's config without `--gpus 0,1` runs on one), then run `take 125`.
 
 `take` keeps the lab's invariants, across a host reboot too: no two containers own a card,
 only the cards' holder starts at boot, and the watchdog maps each card to the workload on it.
@@ -199,8 +244,8 @@ scripts in strata-v620's `tools/v620/host/` (each checks size and SHA-256):
 
 | Directory | File | Use |
 | --- | --- | --- |
-| `deepseek-v4.1-flash-1214-ud-q4_k_xl` | Unsloth UD-Q4_K_XL with the vision tower (`mmproj-BF16.gguf`); file 8 is the checkpoint's MXFP8 Engram table from Unsloth's `engram/` folder, in place of their Q8_0 one, which `strata-dsv41` does not read (`ds41-dl-1214-engram.sh`) | served by CT 125 since 2026-12-17 |
-| `deepseek-v4.1-flash-1214-dspark` | 1214's DSpark drafter, Q8_0 | served by CT 125 since 2026-12-17 |
+| `deepseek-v4.1-flash-1214-ud-q4_k_xl` | Unsloth UD-Q4_K_XL with the vision tower (`mmproj-BF16.gguf`); file 8 is the checkpoint's MXFP8 Engram table from Unsloth's `engram/` folder, in place of their Q8_0 one, which `strata-dsv41` does not read (`ds41-dl-1214-engram.sh`) | CT 125's Strata service, served from 2026-12-17 to 2026-12-21 |
+| `deepseek-v4.1-flash-1214-dspark` | 1214's DSpark drafter, Q8_0 | the same |
 | `deepseek-v4.1-flash-1017-ud-q4_k_xl` | 1017's Unsloth UD-Q4_K_XL, with the vision tower | CT 125 until 2026-12-17; CT 126 and CT 128's runs |
 | `deepseek-v4.1-flash-1017-dspark` | 1017's DSpark drafter, Q8_0 | CT 125 until 2026-12-17; CT 126 and CT 128's runs |
 | `deepseek-v4.1-flash-1017-ud-iq1_s` | Unsloth UD-IQ1_S, the smallest file both engines read | quick checks |
@@ -208,6 +253,9 @@ scripts in strata-v620's `tools/v620/host/` (each checks size and SHA-256):
 
 `strata-dsv41` loads a pack that upstream's `tools/dsv41/pack_gguf.py` builds from these
 files. The packs sit under `/models-dev/211-upstream-spike/`.
+
+NemoChonk's files are in `/mnt/models/store/dev/nemochonk/gguf/` (`/models-dev/nemochonk/gguf/` in
+CT 125): the weights in `UD-Q4_K_XL/`, the MTP draft and the picture encoder in `extras/`.
 
 ## Project Maya (CT 127, CT 128)
 

@@ -2,7 +2,7 @@
 
 Memory bandwidth of the Proxmox host (ROMED8-2T, EPYC 7532, 8 × 64 GB DDR4-3200 on all eight
 channels, 204.8 GB/s theoretical) and the BIOS settings that act on it. Models that keep
-experts in system RAM, such as DeepSeek-V4.1-Flash in CT 125, decode at the rate the host reads
+experts in system RAM, such as DeepSeek-V4.1-Flash on CT 125's Strata engine, decode at the rate the host reads
 memory.
 
 ## Tools

@@ -317,7 +317,7 @@ its provisioner builds it:
 
 Both GPUs stop with an error before touching anything. Neither has a llama.cpp target: CT 120
 was removed on 2026-12-07 and CT 123, which served Qwen3.8-Flash-Next on GPU 2, on
-2026-12-03. CT 125 serves another engine and model on both cards, whose results would not
+2026-12-03. CT 125 serves another model on both cards, whose results would not
 compare with this batch's. Once CT 120 is rebuilt or restored on GPU 1, removing GPU 1 from
 `retired_gpus` in `ansible/benchmark.yml` runs the batch on it again.
 `MODEL` runs a model that is not deployed in the GPU's container, for a usage test; the
