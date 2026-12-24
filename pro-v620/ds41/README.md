@@ -86,10 +86,34 @@ since 2026-12-07, `"idle_unload_s": 1800` since 2026-12-13, `trusted_origins` an
 ## Serving NemoChonk (CT 125)
 
 Since 2026-12-21 CT 125 serves NemoChonk-Nano-95B-A7B-Preview with `nemochonk-llama.service`,
-under the model name `nemochonk-nano`. The unit is not in this repository: it lives in CT 125
-only, in `/etc/systemd/system/nemochonk-llama.service`, with every flag and the build folder it
-runs, and `SOURCE.txt` in that folder records the build's commits, options and checksums. The
+under the model name `nemochonk-nano`. [`nemochonk-llama.service`](nemochonk-llama.service)
+is a copy of the unit installed in CT 125, with every flag and the build folder it runs.
+`SOURCE.txt` in that folder records the build's commits, options and checksums. The
 build is llama.cpp for HIP with an open upstream change that adds `-sm tensor` for this model.
+
+To install the unit or a change to it:
+
+1. Disable `strata-deepseek` if it is enabled
+   ([switching](#switching-between-nemochonk-and-deepseek)): both services use port 1234 and both
+   cards.
+2. Check that the [model files](#model-files) and the build folder the unit names are there. No
+   script here downloads the model files. [`build-nemochonk-llama.sh`](build-nemochonk-llama.sh),
+   run in CT 125 as `agent`, builds that llama.cpp from its pinned commits and installs it in
+   `/opt`.
+3. On the Proxmox host, from this directory (the restart drops the running request and the cached
+   conversations):
+
+   ```bash
+   pct push 125 nemochonk-llama.service /etc/systemd/system/nemochonk-llama.service --perms 644
+   pct exec 125 -- systemctl daemon-reload
+   pct exec 125 -- systemctl enable nemochonk-llama
+   pct exec 125 -- systemctl restart nemochonk-llama
+   ```
+
+4. After about 15 s, `curl http://192.168.1.245:1234/health` answers `{"status":"ok"}`.
+
+For a new build, change the commits in the script and the folder in the unit, here and in CT 125
+together.
 
 | Setting | Value |
 | --- | --- |
