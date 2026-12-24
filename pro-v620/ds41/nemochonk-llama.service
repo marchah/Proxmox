@@ -14,8 +14,7 @@ Environment=HIP_VISIBLE_DEVICES=0,1
 # Owner's choice 2026-12-21: both cards with the MTP draft (depth 2) at a 144K context, pictures on.
 # -ub 256 keeps the DSA indexer's scratch small enough for long prompts next to the draft; the picture encoder
 # (mmproj F16) runs on the CPU because the cards have no room left for it. No API key, like the DeepSeek service.
-# Checked on port 8095 before install: ~/nc-trial/llamacpp/legs10 (prodcheck.sh).
-Environment=GGML_CUDA_AR_COPY_THRESHOLD=0
+# Checked on port 8095 before install: ~/nc-trial/llamacpp/legs12 (prodcheck2.sh).
 ExecStart=/opt/llamacpp-nc-7be0fafc2/llama-server \
   -m /models-dev/nemochonk/gguf/UD-Q4_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf \
   -ngl 999 -fa on -np 1 -sm tensor -ctk f16 -ctv f16 -c 147456 -ub 256 \
