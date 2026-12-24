@@ -23,9 +23,11 @@ Use component READMEs for deployment commands, defaults, and measurements.
   before its removal; kept for its test records.
 - [mimo-v26-pro/](pro-v620/mimo-v26-pro/README.md): MiMo-V2.6-Pro-RL model notes, RAM fit
   and test records; not deployed.
-- [ds41/](pro-v620/ds41/README.md): CT 125-128, DeepSeek-V4.1-Flash on Strata's engine,
-  llama.cpp and Project Maya. CT 125 serves on both GPUs and unloads its model after 30
-  minutes without a request (`POST /load` loads it); `ds41-host.sh take 125` gives it
+- [ds41/](pro-v620/ds41/README.md): CT 125-128. CT 125 serves NemoChonk-Nano-95B-A7B on
+  llama.cpp (`nemochonk-llama.service`) on both GPUs since 2026-12-21 and frees them after 30
+  minutes without a request (the next request loads the model). DeepSeek-V4.1-Flash on
+  Strata's engine (`strata-deepseek.service`) is installed there but disabled; the other
+  containers run it on llama.cpp and Project Maya. `ds41-host.sh take 125` gives CT 125
   both cards, `take 126` (llama.cpp) and `take 128` (Maya) give that container both cards for
   an A/B run, and `take 127` gives CT 127 GPU 2 alone. CT 126 and CT 127 were destroyed on
   2026-12-08; CT 126 was created again on 2026-12-14 for llama.cpp on both cards.
@@ -75,8 +77,8 @@ The ROMED8-2T has two V620s on CPU-direct Gen4 x16 slots:
 
 | PCI address | Workload | Blower |
 | --- | --- | --- |
-| `0000:03:00.0` | CT 125 `strata-deepseek`, with GPU 2; CT 126 or CT 128 for A/B runs, after `ds41-host.sh take 126` or `take 128`; CT 130 `qwen4`, with GPU 2, after `take 130`; idle during an A/B run on CT 127 | FAN5 |
-| `0000:83:00.0` | CT 125 `strata-deepseek`; CT 126, CT 127 or CT 128 for A/B runs, after `ds41-host.sh take 126`, `take 127` or `take 128`; CT 130 `qwen4`, with GPU 1, after `take 130` | FAN4 |
+| `0000:03:00.0` | CT 125 `nemochonk-llama`, with GPU 2; CT 126 or CT 128 for A/B runs, after `ds41-host.sh take 126` or `take 128`; CT 130 `qwen4`, with GPU 2, after `take 130`; idle during an A/B run on CT 127 | FAN5 |
+| `0000:83:00.0` | CT 125 `nemochonk-llama`, with GPU 1; CT 126, CT 127 or CT 128 for A/B runs, after `ds41-host.sh take 126`, `take 127` or `take 128`; CT 130 `qwen4`, with GPU 1, after `take 130` | FAN4 |
 
 - The two cards are not interchangeable for measurements: compare a result only with
   others taken on the same card.

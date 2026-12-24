@@ -1,15 +1,15 @@
 # Radeon Pro V620
 
 The ROMED8-2T host has two Radeon Pro V620s (Navi 21 / gfx1030, 32 GB each),
-both on CPU-direct Gen4 x16 slots. Deployment since 2026-12-12:
+both on CPU-direct Gen4 x16 slots. Deployment since 2026-12-21:
 
 | PCI address | Container | Runtime |
 | --- | --- | --- |
-| `0000:03:00.0` | CT 125 `ds41-strata` | [DeepSeek-V4.1-Flash](ds41/README.md) on both cards, `strata-deepseek.service`, API `:1234` |
+| `0000:03:00.0` | CT 125 `ds41-strata` | [NemoChonk-Nano-95B-A7B](ds41/README.md#serving-nemochonk-ct-125) on llama.cpp on both cards, `nemochonk-llama.service`, API `:1234` |
 | `0000:83:00.0` | CT 125 `ds41-strata` | the same |
 
-CT 125 has held `0000:83:00.0` since 2026-10-31 and `0000:03:00.0` as well since 2026-12-07
-([serving on two GPUs](ds41/README.md#serving-on-two-gpus)), apart from 2026-12-09 to
+CT 125 has held `0000:83:00.0` since 2026-10-31 and `0000:03:00.0` as well since 2026-12-07,
+serving [DeepSeek-V4.1-Flash](ds41/README.md#serving-on-two-gpus) until 2026-12-21, apart from 2026-12-09 to
 2026-12-12, when CT 130 `qwen4` ([Qwen4-35B-A3B](qwen4/README.md)) held both for its test.
 CT 130 is stopped; `ds41/ds41-host.sh take 130` gives it the cards back. CT 120 `llamacpp` served
 Qwen3.6-35B-A3B on `0000:03:00.0` until it was removed on 2026-12-07.
@@ -210,8 +210,8 @@ both, in alternating order, and samples each card's clocks, power and temperatur
 
 ## Backend and power
 
-Vulkan/RADV is the supported backend for llama.cpp. ROCm 10 also runs in an LXC, on the
-host's in-tree `amdgpu`: CT 125's Strata engine uses ROCm 10.2, and CT 126 and CT 128 the
+Vulkan/RADV is the backend of CT 120's and CT 130's llama.cpp. ROCm 10 also runs in an LXC, on
+the host's in-tree `amdgpu`: CT 125's llama.cpp (HIP) and Strata engine use ROCm 10.2, and CT 126 and CT 128 the
 newest series when they were created ([ds41](ds41/README.md)); CT 126 builds llama.cpp for
 both Vulkan and HIP. Flash-Next's Strata engine ran ROCm 10.0 in CT 123
 ([strata](strata/README.md)).

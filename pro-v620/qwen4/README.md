@@ -43,7 +43,7 @@ pct exec 130 -- /usr/local/bin/qwen4-layout split # or tensor, pair, off
 ```
 
 `take 130` points the thermal watchdog at `130:@container` for both cards: a trip stops the
-container. `ds41-host.sh take 125` gives the cards back to DeepSeek and stops CT 130.
+container. `ds41-host.sh take 125` gives the cards back to CT 125 and stops CT 130.
 
 ## Layouts
 

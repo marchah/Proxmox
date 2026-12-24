@@ -24,7 +24,10 @@ V620s ([fan-control/](pro-v620/fan-control/README.md), [gpu-ab-bench/](pro-v620/
 
 | Card | Container | Model | Engine |
 | --- | --- | --- | --- |
-| GPU 1 `0000:03:00.0`, GPU 2 `0000:83:00.0` | CT 125 `ds41-strata`: GPU 2 since 2026-10-31, both cards since 2026-12-07, apart from 2026-12-09 to 2026-12-12 | DeepSeek-V4.1-Flash-1214 since 2026-12-17, Unsloth UD-Q4_K_XL with the checkpoint's MXFP8 Engram table and the DSpark drafter | Strata's `strata-dsv41` on ROCm 10.2, one tensor-parallel group over the two cards, 256K context, unloaded after 30 minutes without a request ([ds41/](pro-v620/ds41/README.md)) |
+| GPU 1 `0000:03:00.0`, GPU 2 `0000:83:00.0` | CT 125 `ds41-strata`: GPU 2 since 2026-10-31, both cards since 2026-12-07, apart from 2026-12-09 to 2026-12-12 | NemoChonk-Nano-95B-A7B-Preview since 2026-12-21, UD-Q4_K_XL with its MTP draft and the picture encoder | llama.cpp on ROCm 10.2 (HIP), split over the two cards with `-sm tensor`, 144K context in one slot, unloaded after 30 minutes without a request ([ds41/](pro-v620/ds41/README.md#serving-nemochonk-ct-125)) |
+
+CT 125 served DeepSeek-V4.1-Flash on Strata's engine until 2026-12-21. That service is
+disabled, and its engine, config and model files are kept ([ds41/](pro-v620/ds41/README.md#serving-on-two-gpus)).
 
 CT 130 `qwen4` held both cards from 2026-12-09 to 2026-12-12 for its agent-serving test:
 Qwen4-35B-A3B (Unsloth UD-Q4_K_XL with the vision encoder) on llama.cpp `b13101`'s Vulkan
@@ -130,7 +133,7 @@ stream and about 80 t/s total at four concurrent streams. LM Studio on the same 
 | [qwen38-flash-next/](pro-v620/qwen38-flash-next/README.md) | Qwen3.8-Flash-Next, retired with CT 123 on 2026-12-03: its CPU/GPU placement measurements, and the sweep tools and thermal guard |
 | [host-memory/](pro-v620/host-memory/README.md) | The host's memory bandwidth, the BIOS settings that act on it, and the DIMM thermal throttle |
 | [strata/](pro-v620/strata/README.md) | The Strata engine on HIP (ROCm 10.0) for Flash-Next in CT 123, retired on 2026-12-03, and its sweep tools |
-| [ds41/](pro-v620/ds41/README.md) | CT 125-128: DeepSeek-V4.1-Flash on Strata's engine, llama.cpp and Project Maya, and moving the cards between containers |
+| [ds41/](pro-v620/ds41/README.md) | CT 125-128: CT 125's NemoChonk server, DeepSeek-V4.1-Flash on Strata's engine, llama.cpp and Project Maya, and moving the cards between containers |
 | [qwen4/](pro-v620/qwen4/README.md) | CT 130: Qwen4-35B-A3B on llama.cpp's Vulkan build for coding agents, its server layouts and test records |
 | [glm53-flash/](pro-v620/glm53-flash/README.md), [maya/](pro-v620/maya/README.md), [mimo-v26-pro/](pro-v620/mimo-v26-pro/README.md) | GLM-5.3-Flash and MiMo-V2.6-Pro-RL: tested, not deployed |
 | [spec-ab/](pro-v620/spec-ab/README.md) | Speculative decoding on CT 120, before its removal: MTP, draft length, DFlash |
@@ -145,7 +148,7 @@ stream and about 80 t/s total at four concurrent streams. LM Studio on the same 
 
 | ID | Name | Service | Guide |
 | --- | --- | --- | --- |
-| CT 125 | `ds41-strata` | DeepSeek-V4.1-Flash on upstream Strata's engine (`strata-dsv41`) on both GPUs, API `:1234` | [ds41/](pro-v620/ds41/README.md) |
+| CT 125 | `ds41-strata` | NemoChonk-Nano-95B-A7B on llama.cpp (HIP) on both GPUs, API `:1234`; DeepSeek-V4.1-Flash on Strata's engine is installed, disabled | [ds41/](pro-v620/ds41/README.md) |
 | CT 126 | `ds41-llama` | DeepSeek-V4.1-Flash on llama.cpp (HIP and Vulkan), the comparison engine; started only for a run, on both GPUs | [ds41/](pro-v620/ds41/README.md) |
 | CT 128 | `ds41-maya2` | DeepSeek-V4.1-Flash on Project Maya's engine (`maya-ds4`, v1.2.5), the comparison engine; started only for a run, on both GPUs | [ds41/](pro-v620/ds41/README.md) |
 | CT 130 | `qwen4` | Qwen4-35B-A3B on llama.cpp's Vulkan build, for coding agents on both GPUs, API `:1234`; stopped, test done 2026-12-11; `ds41-host.sh take 130` gives it the cards | [qwen4/](pro-v620/qwen4/README.md) |
