@@ -2,8 +2,6 @@
 # Idempotent installer for gpu-blower-control (Proxmox HOST, not an LXC).
 #
 # Drives the V620 blowers from amdgpu temps via the BMC, over in-band IPMI.
-# Supersedes pro-v620/fan-control/ on the ROMED8-2T, which writes nct6687 PWM
-# sysfs — a Super I/O chip no server board has.
 set -Eeuo pipefail
 
 BIN=/usr/local/sbin/gpu-blower-control

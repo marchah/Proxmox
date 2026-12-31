@@ -8,36 +8,30 @@ both on CPU-direct Gen4 x16 slots. Deployment since 2026-12-21:
 | `0000:03:00.0` | CT 125 `ds41-strata` | [NemoChonk-Nano-95B-A7B](ds41/README.md#serving-nemochonk-ct-125) on llama.cpp on both cards, `nemochonk-llama.service`, API `:1234` |
 | `0000:83:00.0` | CT 125 `ds41-strata` | the same |
 
-CT 125 has held `0000:83:00.0` since 2026-10-31 and `0000:03:00.0` as well since 2026-12-07,
-serving [DeepSeek-V4.1-Flash](ds41/README.md#serving-on-two-gpus) until 2026-12-21, apart from 2026-12-09 to
-2026-12-12, when CT 130 `qwen4` ([Qwen4-35B-A3B](qwen4/README.md)) held both for its test.
-CT 130 is stopped; `ds41/ds41-host.sh take 130` gives it the cards back. CT 120 `llamacpp` served
-Qwen3.6-35B-A3B on `0000:03:00.0` until it was removed on 2026-12-07.
-[CT 120](#ct-120-provisioning) below records its settings and measurements, and how to
-rebuild or restore it.
+CT 126 `ds41-llama` (llama.cpp), CT 128 `ds41-maya2` (Project Maya) and CT 130 `qwen4`
+([Qwen4-35B-A3B](qwen4/README.md)) take both cards for their tests and are stopped otherwise.
+[`ds41/ds41-host.sh take <ct>`](ds41/README.md#the-cards-ds41-hostsh) moves the cards, and
+`take 125` gives them back to CT 125.
 
-CT 126 `ds41-llama` (llama.cpp) and CT 128 `ds41-maya2` take both cards for their A/B runs
-(`ds41/ds41-host.sh take 126` or `take 128`), and are stopped otherwise. CT 127 `ds41-maya`
-took `0000:83:00.0` alone (`take 127`) until it was destroyed on 2026-12-08. `take 125` gives
-CT 125 both cards back. CT 123 `gpu2`
-served [Qwen3.8-Flash-Next](qwen38-flash-next/README.md) on that card from 2026-09-18 to
-2026-10-31; that setup is retired, and CT 123 was removed on 2026-12-03.
+CT 120 `llamacpp`, removed on 2026-12-07, served Qwen3.6-35B-A3B on `0000:03:00.0`.
+[CT 120](#ct-120-provisioning) below records its settings and measurements, and how to
+rebuild or restore it. CT 123 `gpu2`, removed on 2026-12-03, served
+[Qwen3.8-Flash-Next](qwen38-flash-next/README.md) on `0000:83:00.0`.
 
 Each card has a 9733 blower controlled by [gpu-blower-control](gpu-blower-control/README.md)
 over IPMI: FAN5 cools `03:00.0`, FAN4 cools `83:00.0`. Both run at stock voltage: the
-[−100 mV undervolt](undervolt/README.md) silently corrupted compute under prefill load.
-The
+[−100 mV undervolt](undervolt/README.md) silently corrupted compute under prefill load. The
 [thermal watchdog](gpu-thermal-watchdog/README.md) stops the owning service at
 102 °C junction / 101 °C memory and leaves it stopped until the cooling fault is resolved.
 
-The [B550 fan controller](fan-control/README.md) targets the prior motherboard.
-
 ## CT 120 provisioning
 
-> **Removed 2026-12-07.** CT 120 was destroyed with its root disk; its Qwen3.6 GGUFs stay in
-> the [model store](../README.md#host-storage). This section and the CT 120 sections after
-> it record its settings, measurements and procedures, which apply to a rebuilt CT 120.
-> The provisioner below rebuilds it. The vzdump backup of 2026-12-06 restores it instead:
+> **Removed 2026-12-07.** CT 120 was destroyed with its root disk, and its Qwen3.6 GGUF is no
+> longer in the [model store](../README.md#host-storage). This section and the CT 120 sections
+> after it record its settings, measurements and procedures, which apply to a rebuilt CT 120.
+> The provisioner below rebuilds it and downloads the model. The vzdump backup of 2026-12-06
+> restores the container without its model, because vzdump skips the store's bind mount: put
+> the GGUF back at the env file's `MODEL_PATH` before starting `llamacpp.service`.
 >
 > ```bash
 > pct restore 120 Synology-Backup:backup/vzdump-lxc-120-2026_12_06-01_00_18.tar.zst
@@ -182,7 +176,7 @@ b11018, the shipped flags (MTP head, q8_0 KV, 262k context, two slots), −100 m
 
 Gains are largest on predictable output (code, JSON, tool calls) and smallest on
 free prose. Four slots and concurrency above two have not been measured on this
-configuration.
+configuration ([an earlier one](#four-slots) has been).
 
 ### Flash attention and batch size
 
@@ -192,6 +186,20 @@ concurrency 4, 4.5% single-stream, cut TTFT by about 40% and saved 0.5 GiB of VR
 `-ub 1024 -b 4096` added about 3% at the saturation knee and 2–7% on 512–2,048-token
 prefills. `llama-bench` cannot use `-b 4096` on this card (RADV out of memory); the
 server can.
+
+### Four slots
+
+Three batches of 2026-06-29 and 2026-07-02 on the B550 platform measured four slots of 64k, on
+b9835 with Qwen3.6-35B-A3B, flash attention, f16 KV and no MTP head, one at 0 mV and two at
+−100 mV. Prompts were distinct, about 512 tokens in and 128 out, 32 requests per point:
+
+| Concurrent streams | 1 | 2 | 4 | 8 | 16 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Total t/s | 63 | 91–92 | 123–124 | 123–124 | 121–123 |
+| p95 latency, s | 2.0–2.1 | 2.8–2.9 | 4.2–4.3 | 8.4–8.5 | 16.8–17.1 |
+
+Throughput stops growing once every slot is busy, and each doubling of the streams after that
+doubles the latency.
 
 ### Test records
 

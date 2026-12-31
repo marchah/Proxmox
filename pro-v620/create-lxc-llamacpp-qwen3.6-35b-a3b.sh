@@ -89,10 +89,8 @@ Fixed runtime/model target:
 
 Run this script on the Proxmox host as root.
 
-The V620 replaces the RX 6700 XT; this is its provisioning script (there is no
-LM Studio sibling for this card). It defaults to VMID 120 (the LLM-runtime
-slot). Only one container can serve the GPU at a time, so destroy any existing
-CT 120 first (pct stop 120 && pct destroy 120), or set VMID= to a free id.
+It defaults to VMID 120 (the LLM-runtime slot). Only one container can serve the
+GPU at a time, so destroy any existing CT 120 first (pct stop 120 && pct destroy 120), or set VMID= to a free id.
 
 Useful overrides:
   VMID=120 LXC_HOSTNAME=llamacpp ./create-lxc-llamacpp-qwen3.6-35b-a3b.sh
@@ -199,7 +197,7 @@ create_container() {
 
 # Resolve the OTHER V620 (the idle card) for logging only — never used by the
 # passthrough. Derived from what's present so it can't collide with the pinned card;
-# same /sys/class/drm scan idiom as undervolt/fan-control. Leaves GPU2_PCI_ADDRESS
+# same /sys/class/drm scan idiom as undervolt/. Leaves GPU2_PCI_ADDRESS
 # empty (→ "the other V620" in messages) if none is found or one is already set.
 resolve_idle_gpu() {
   local c addr vendor device

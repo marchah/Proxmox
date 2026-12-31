@@ -272,7 +272,7 @@ def rate(tokens: list[int | None], milliseconds: list[float | None]) -> float | 
 
 
 # The BMC caps memory bandwidth to about a third once the hottest DIMM reads 66 °C and
-# lifts the cap near 62-63 °C (pro-v620/qwen38-flash-next/README.md, "DIMM thermal
+# lifts the cap near 62-63 °C (pro-v620/host-memory/README.md, "DIMM thermal
 # throttle"). Nothing is logged, so the cap shows only in the temperatures.
 DIMM_CAP_ON_C = 66
 DIMM_CAP_OFF_C = 62

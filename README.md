@@ -16,75 +16,26 @@ settings.
 | Cooling | A 9733 blower per V620, driven over IPMI ([gpu-blower-control](pro-v620/gpu-blower-control/README.md)) |
 | Storage | Samsung 860 EVO 1 TB SATA (host and guest disks); BIWIN NV7400 2 TB NVMe (the model store) |
 
-The server moved to this board on 2026-09-16. Before that, an MSI MAG B550 Tomahawk Max with a
-Ryzen 5 5600 ran a Radeon RX 6700 XT ([rx-6700-xt/](rx-6700-xt/README.md)), and then the two
-V620s ([fan-control/](pro-v620/fan-control/README.md), [gpu-ab-bench/](pro-v620/gpu-ab-bench/README.md)).
+The server moved to this board on 2026-09-16, from a B550 desktop board that ran a Radeon RX
+6700 XT and then the two V620s. [b550-platform.md](b550-platform.md) keeps what it measured.
 
 ## What each GPU serves
 
 | Card | Container | Model | Engine |
 | --- | --- | --- | --- |
-| GPU 1 `0000:03:00.0`, GPU 2 `0000:83:00.0` | CT 125 `ds41-strata`: GPU 2 since 2026-10-31, both cards since 2026-12-07, apart from 2026-12-09 to 2026-12-12 | NemoChonk-Nano-95B-A7B-Preview since 2026-12-21, UD-Q4_K_XL with its MTP draft and the picture encoder | llama.cpp on ROCm 10.2 (HIP), split over the two cards with `-sm tensor`, 144K context in one slot, unloaded after 30 minutes without a request ([ds41/](pro-v620/ds41/README.md#serving-nemochonk-ct-125)) |
+| GPU 1 `0000:03:00.0`, GPU 2 `0000:83:00.0` | CT 125 `ds41-strata` | NemoChonk-Nano-95B-A7B-Preview since 2026-12-21, UD-Q4_K_XL with its MTP draft and the picture encoder | llama.cpp on ROCm 10.2 (HIP), split over the two cards with `-sm tensor`, 144K context in one slot, unloaded after 30 minutes without a request ([ds41/](pro-v620/ds41/README.md#serving-nemochonk-ct-125)) |
 
-CT 125 served DeepSeek-V4.1-Flash on Strata's engine until 2026-12-21. That service is
-disabled, and its engine, config and model files are kept ([ds41/](pro-v620/ds41/README.md#serving-on-two-gpus)).
+CT 126, CT 128 and CT 130 also run on both cards, for tests, and are stopped otherwise.
+`ds41-host.sh take <ct>` gives one of them the cards and stops CT 125
+([ds41/](pro-v620/ds41/README.md#the-cards-ds41-hostsh)).
 
-CT 130 `qwen4` held both cards from 2026-12-09 to 2026-12-12 for its agent-serving test:
-Qwen4-35B-A3B (Unsloth UD-Q4_K_XL with the vision encoder) on llama.cpp `b13101`'s Vulkan
-build ([qwen4/](pro-v620/qwen4/README.md)). It is stopped with autostart off;
-`ds41-host.sh take 130` gives it the cards back.
+### Served before
 
-GPU 1 served Qwen3.6-35B-A3B (35B total, 3B active), Unsloth UD-Q5_K_XL with its MTP head,
-from CT 120 `llamacpp` until CT 120 was removed on 2026-12-07: llama.cpp on Vulkan (RADV),
-262k context in two slots. [pro-v620/](pro-v620/README.md) records its settings and how to
-rebuild or restore it.
-
-CT 126 `ds41-llama` (llama.cpp, HIP and Vulkan) and CT 128 `ds41-maya2` (a newer Project Maya)
-take both cards, only for A/B runs, and are stopped otherwise. CT 127 `ds41-maya` (Project Maya
-on GPU 2 alone) was destroyed on 2026-12-08, as was CT 126, which was created again on
-2026-12-14. From 2026-09-18 to
-2026-10-31 GPU 2 served Qwen3.8-Flash-Next (180B total, 6B active) from CT 123, with part of
-the experts in system RAM. That setup is retired: CT 123 was removed on 2026-12-03
-([qwen38-flash-next/](pro-v620/qwen38-flash-next/README.md)).
-
-### GPU 1: Qwen3.6-35B-A3B, until 2026-12-07
-
-Measured 2026-09-22 on GPU 1 with llama.cpp b11018 Vulkan and the shipped flags (the MTP head
-drafting 3 tokens, q8_0 KV, 262k context, two slots), at a −100 mV offset and the `schedutil`
-governor. 512 output tokens, medians of 3 interleaved repetitions
-([spec-ab/](pro-v620/spec-ab/README.md)):
-
-| Workload | Without MTP (f16 KV) | Shipped |
-| --- | ---: | ---: |
-| One stream: code / JSON / tool call, t/s | 78 / 79 / 77 | 117 / 136 / 137 |
-| One stream: prose, t/s | 78 | 92 |
-| One stream at 16k / 48k depth, t/s | 71 / 64 | 99 / 87 |
-| Two streams, total t/s: code / JSON / prose | 115 / 115 / 115 | 140 / 159 / 117 |
-| Cold prefill at 16k / 48k, t/s | 1,020 / 527 | 1,346 / 917 |
-
-The cards now run at stock voltage ([below](#findings)). CT 120 ran b12774 (llama.cpp v1.1.0)
-when it was removed.
-
-### DeepSeek-V4.1-Flash
-
-DeepSeek-V4.1-Flash's measurements live with the gfx1030 build of Strata's engine, in
-[marchah/strata-v620](https://github.com/marchah/strata-v620) (private). The check of the
-two-card deployment is in [ds41/](pro-v620/ds41/README.md#serving-on-two-gpus).
-
-### GPU 2: Qwen3.8-Flash-Next, until 2026-10-31
-
-Qwen3.8-Flash-Next, now retired, on GPU 2, 2026-10-16: Strata v0.1.44.1 decoded 49.2 t/s
-and read a 23k-token prompt at 1,008 t/s, against 18.2 and 340 for CT 123's llama.cpp
-configuration. That was chat mode with 256-token replies, `--spec 5` and `STRATA_MMQ_KQ=1`.
-With both cards in a layer split, Strata decoded 59.7 t/s and read the prompt at 1,423 t/s
-([record](pro-v620/qwen38-flash-next/runs/2026-10-16-strata.md#stage-8-against-llamacpp)).
-
-### The earlier RX 6700 XT
-
-Qwen3.5-9B Q4_K_M on llama.cpp b9828 Vulkan, 64k context in four slots: 56 t/s for one
-stream and about 80 t/s total at four concurrent streams. LM Studio on the same card managed
-53 and about 47, and returned garbage on cold prompts past about 6k tokens
-([rx-6700-xt/](rx-6700-xt/README.md#benchmarks)).
+| Model | Where, until | Measured |
+| --- | --- | --- |
+| DeepSeek-V4.1-Flash on Strata's engine | CT 125: GPU 2 from 2026-10-31, both cards from 2026-12-07 to 2026-12-21. The service is disabled; its engine, config and model files are kept | In [marchah/strata-v620](https://github.com/marchah/strata-v620) (private); the two-card check is in [ds41/](pro-v620/ds41/README.md#serving-on-two-gpus) |
+| Qwen3.6-35B-A3B UD-Q5_K_XL with its MTP head, on llama.cpp Vulkan | CT 120 on GPU 1, removed on 2026-12-07 | One stream: 117 t/s on code, 92 on prose; cold prefill at 16k: 1,346 t/s ([pro-v620/](pro-v620/README.md#benchmarks)) |
+| Qwen3.8-Flash-Next UD-Q4_K_XL, with part of the experts in system RAM | CT 123 on GPU 2, 2026-09-18 to 2026-10-31, removed on 2026-12-03 | Strata v0.1.44.1 on one card: 49.2 t/s, and 1,008 t/s on a 23k-token prompt, against 18.2 and 340 for llama.cpp ([record](pro-v620/qwen38-flash-next/runs/2026-10-16-strata.md#stage-8-against-llamacpp)) |
 
 ## Findings
 
@@ -142,7 +93,7 @@ stream and about 80 t/s total at four concurrent streams. LM Studio on the same 
 | [bench-runner/](bench-runner/README.md), [ansible/](ansible/README.md) | The benchmark suite and its orchestration |
 | [docker-host/](docker-host/README.md) | A Debian VM with Docker, Compose and Portainer |
 | [host-notifications/](host-notifications/README.md) | Proxmox notifications to Slack |
-| [rx-6700-xt/](rx-6700-xt/README.md), [fan-control/](pro-v620/fan-control/README.md), [gpu-ab-bench/](pro-v620/gpu-ab-bench/README.md) | The earlier B550 platform |
+| [b550-platform.md](b550-platform.md) | The earlier B550 platform: RX 6700 XT results, fan control and the first tests of the two V620s |
 
 ## Guests
 
@@ -171,11 +122,10 @@ stream and about 80 t/s total at four concurrent streams. LM Studio on the same 
 | `Synology-Backup` (NFS) | A NAS share | Weekly vzdump archives |
 
 The GGUF store is an LVM-thin pool on the whole NVMe holding one ext4 volume,
-`models/shared`, sized to the whole pool and mounted at `/mnt/models`. The unprivileged
-CT 125-128 bind `/mnt/models/store` (owned by UID 1000) read-only at `/models`. Each GGUF is
-stored once, and survives `pct destroy`: CT 120's Qwen3.6 files are still there. It is not
-ZFS: the ARC would cache the mmapped GGUFs a second time next to the page cache. Its
-`/etc/fstab` entry:
+`models/shared`, sized to the whole pool and mounted at `/mnt/models`. The unprivileged CT
+125-128 bind `/mnt/models/store` (owned by UID 1000) read-only at `/models`. Each GGUF is
+stored once, and survives `pct destroy`. It is not ZFS: the ARC would cache the mmapped
+GGUFs a second time next to the page cache. Its `/etc/fstab` entry:
 
 ```text
 /dev/models/shared /mnt/models ext4 defaults,noatime,nofail,x-systemd.before=pve-guests.service 0 2

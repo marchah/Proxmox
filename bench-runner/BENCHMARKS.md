@@ -17,8 +17,8 @@ Caveat: the amdgpu counters are only meaningful under active load — LM Studio 
 VRAM when idle (so `mem_info_vram_used` reads near-zero between requests; a
 resident `llama-server` keeps it allocated), and
 `gpu_busy_percent` can occasionally return `EBUSY`. Read the per-run telemetry
-peaks, and judge whether the model is truly on the GPU by throughput (~50 tok/s on
-GPU vs ~5-10 on CPU for this 9B-Q4), not the idle VRAM counter.
+peaks, and judge whether the model is truly on the GPU by throughput, not the idle VRAM
+counter.
 
 Each run also preflights the endpoint and aborts early if `MODEL_API_URL` is
 unreachable or `MODEL_IDENTIFIER` is not served (override with
@@ -91,8 +91,9 @@ Telemetry includes the best available local data:
 ## Quick Start
 
 Run benchmarks from the benchmark runner LXC. The runner targets the configured
-OpenAI-compatible endpoint in `MODEL_API_URL`; by default the creation script
-sets that to CT `120`'s URL (whichever runtime engine is serving there).
+OpenAI-compatible endpoint in `MODEL_API_URL`. The creation script sets it to
+`TARGET_BASE_URL`, or to port 1234 of the container in `TARGET_LXC_VMID`; without either it is
+the placeholder `http://llm-runtime:1234/v1`.
 
 ```bash
 cd /opt/bench-runner
@@ -115,14 +116,12 @@ python3 scripts/benchmarks/summarize-benchmark-run.py "$latest"
 The suite also writes `REPORT.md`, `SLO.md`, `versions.json`, and
 `system-logs/` snapshots into the run folder.
 
-If the benchmark was run on a different machine than this repo checkout, sync
-the completed server-side run back afterward:
+`make bench` copies its runs back to the checkout. Copy a run started by hand through the
+Proxmox host:
 
 ```bash
-./scripts/benchmarks/sync-benchmark-run.sh \
-  <ssh-host> \
-  /results/<run-id> \
-  "Baseline run: current hardware, model, and runtime configuration."
+mkdir -p pro-v620/results
+ssh <proxmox-host> pct exec 200 -- tar -C /results -cz <run-id> | tar -xz -C pro-v620/results
 ```
 
 ## Direct API Only
@@ -412,9 +411,8 @@ A sweep only shows the *symptom* (latency/throughput). To capture the hardware
 
 ## GPU-Host Telemetry And Context Sweep
 
-The bench-runner LXC cannot see the GPU. These two scripts run **on the Proxmox
-host** (from a repo checkout, not inside the LXC) and coordinate the GPU
-container (`GPU_VMID`, required) with the bench-runner (CT 200).
+These scripts run **on the Proxmox host** (from a repo checkout, not inside the LXC) and
+coordinate the GPU container (`GPU_VMID`, required) with the bench-runner (CT 200).
 
 Sample the GPU container (utilization, VRAM, core clock, temps) while any
 benchmark runs, then summarize the peaks:
@@ -456,13 +454,8 @@ It writes `context-sweep.md` correlating context length with peak VRAM and GPU
 utilization (from host telemetry), TTFT/latency/throughput (from the client) and
 the hottest DIMM with its estimated capped time (from the BMC, which
 `run-with-host-telemetry.sh` samples too).
-For another model, pass its model, helper and restore values too. CT 123's, retired with it,
-were:
-
-```bash
-GPU_VMID=123 MODEL_KEY=qwen3.8-flash-next RESTORE_CONTEXT=65536 RESTORE_PARALLEL=1 \
-  RELOAD_HELPER=/usr/local/bin/llamacpp-qwen38fn-reload ./host/run-context-sweep.sh
-```
+For another model, also set `MODEL_KEY`, `RELOAD_HELPER`, `RESTORE_CONTEXT` and
+`RESTORE_PARALLEL`.
 
 ## Suggested Experiment Matrix
 

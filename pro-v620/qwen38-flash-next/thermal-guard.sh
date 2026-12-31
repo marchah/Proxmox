@@ -4,11 +4,6 @@
 # The production gpu-thermal-watchdog stops the container's model *service*; a
 # llama-server or llama-bench started by hand is not that service, so the watchdog
 # cannot stop it and the 105C hardware MODE1 reset becomes the only backstop.
-#
-# ⚠️ gpu-ab-bench/thermal-guard.sh is the B550-era original and still names
-# 0000:2d:00.0 / 0000:06:00.0. Those paths do not exist on this board, so its hwmon glob
-# never matches, `cat` fails, and `set -e` kills the guard within a second of starting —
-# i.e. it fails SILENTLY OPEN. Use this one for anything on the EPYC box.
 set -Eeuo pipefail
 
 LIMIT="${LIMIT:-100}"

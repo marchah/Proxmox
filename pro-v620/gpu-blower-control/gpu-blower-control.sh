@@ -2,10 +2,9 @@
 # GPU blower control — drives BMC fan headers from amdgpu temps over in-band IPMI.
 #
 # The BMC has NO GPU temperature sensor, so its own fan tables can never respond to a
-# passive V620. This closes that loop. The control law is the SAME as the B550-era
-# pro-v620/fan-control: a linear ramp on EDGE temp, plus a hotspot override on the
-# hottest of junction/mem with hysteresis. Only the transport differs — the B550 wrote
-# nct6687 PWM sysfs; this writes BMC fan duty via ipmitool raw 0x3a 0xd6.
+# passive V620. This closes that loop. The control law is a linear ramp on EDGE temp, plus
+# a hotspot override on the hottest of junction/mem with hysteresis. It writes BMC fan duty
+# via ipmitool raw 0x3a 0xd6.
 #
 # A card passed through to a VM (vfio-pci) has no host hwmon. Its temps are then read
 # inside the running VM that owns it, through the QEMU guest agent.

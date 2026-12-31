@@ -145,15 +145,19 @@ but costs image-encoding latency; text requests are unaffected.
   ([utilization record](runs/2026-10-08-utilization.md)). Recheck placement
   after changing build, batch size, context or projector placement.
 
-Measure free VRAM and GTT together after a completion. Aggregate capacity does
-not prove each card fits, and the startup guard does not catch spill. Under `dio`, GTT
-also holds the pinned experts (58,042 MiB in use on CT 123 after a request), so read
-spill as VRAM-requested memory outside VRAM ([benchmark tools](#benchmark-tools))
-rather than from the GTT total. New
-placements need at least 2048 MiB free on each card or an end-to-end load check
-recording the minimum at the intended batch size. With the MTP head, 1,822 MiB free after
-a probe was not enough: buffers created during agent sessions still went to GTT ([MTP
-experiment](#mtp-experiment)). Do not use automatic context fitting on this RADV setup.
+Keep attention on the cards: moving whole layers to RAM with `-ot`, not just their experts,
+cost about 42% of decode in an early b11018 run (2026-09-17, under the `powersave` governor).
+
+Measure free VRAM and GTT together after a completion. Aggregate capacity does not prove
+each card fits, and the startup guard does not catch spill. Used VRAM looks normal until the
+cliff: on b11018 a card at 30,665 MiB used had 39 MiB free and 2,060 MiB in GTT, a state
+that decodes about 12 times slower. Under `dio`, GTT also holds the pinned experts (58,042
+MiB in use on CT 123 after a request), so read spill as VRAM-requested memory outside VRAM
+([benchmark tools](#benchmark-tools)) rather than from the GTT total. New placements need at
+least 2048 MiB free on each card or an end-to-end load check recording the minimum at the
+intended batch size. With the MTP head, 1,822 MiB free after a probe was not enough: buffers
+created during agent sessions still went to GTT ([MTP experiment](#mtp-experiment)). Do not
+use automatic context fitting on this RADV setup.
 
 ## Test records
 
@@ -299,8 +303,13 @@ systemctl stop vram-release-trace        # removes the probes and the tracefs in
 ```
 
 These experiments restart model servers. Check their container/device settings
-before use. The B550 harness in `../gpu-ab-bench/` contains old PCI addresses;
-this directory's guard targets the ROMED8-2T.
+before use.
+
+The host's CPU governor changes the results when experts run on the CPU. Under `acpi-cpufreq`,
+`powersave` pins every core at 1,500 of 3,308 MHz: with Flash-Next that cost about 30% of
+decode on short prompts and 26% at depth, and the spread between runs grew from 1.4% to 36%
+(2026-09-17). `schedutil`, the host's setting, idles at 54.2 W of CPU package power against
+54.9 W for `performance` and 53.2 W for `powersave`.
 
 ## MoE expert cache
 
@@ -388,10 +397,6 @@ CT 120 holding both cards with two slots, against the fastest no-head configurat
 upstream on 2026-10-05, and the 2026-09-01 `shared-Q4_K_M` head. That re-export changed
 only the self-contained heads; the UD-Q4_K_XL shards are unchanged. CT 123's llama.cpp
 configuration ran the Q4_K_M head at n-max 3 with `dio` at `-ncmoe 37` from 2026-10-10.
-
-The [MTP patches](mtp-patches/README.md) and `mtp-standalone.sh` are the earlier
-b11018 attempt, which aborted in `graph_mtp` → `build_hc_mix` with
-`GGML_ASSERT(ggml_can_repeat(b, a))`.
 
 ## Local validation
 
