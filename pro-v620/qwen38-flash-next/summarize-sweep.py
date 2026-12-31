@@ -87,7 +87,7 @@ def main():
         g["free"].append(pl.get("vram_free_for_a_guest_mib") or 0)
         g["gtt"].append(max(pl.get("gpu1_gtt_mib") or 0, pl.get("gpu2_gtt_mib") or 0))
         g["spill"] |= bool(pl.get("possible_gtt_spill"))
-        # strata-cell.py: engine stall or non-finite lines, and cards whose VRAM residency was
+        # Strata cells only: engine stall or non-finite lines, and cards whose VRAM residency was
         # not read. Both leave the measurements in place and the run unusable.
         g["engine_faults"] += bool(pl.get("engine_faults"))
         g["residency_missing"] += bool(pl.get("residency_missing"))

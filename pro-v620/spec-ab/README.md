@@ -5,19 +5,9 @@ card. The result is the shipped configuration: the model's MTP head, drafting 3
 tokens, with q8_0 KV so it fits at 262k context. The same Unsloth UD-Q5_K_XL quant
 is used with its MTP head kept.
 
-CT 120 was removed on 2026-12-07. `run-ab.sh` acts on CT 120 and GPU 1, so it runs again
-only on a rebuilt CT 120 ([pro-v620](../README.md#ct-120-provisioning)); the measurements
-below are the record.
-
-| File | Role |
-| --- | --- |
-| `run-ab.sh` | Host driver. Stops `llamacpp`, loads each arm as a transient `llamacpp-ab` unit with the production flags plus the arm's, runs the probe, rotates arm order every repetition and restores production on exit. |
-| `spec-probe.py` | One measurement pass inside CT 120; one JSONL row per request. `--mode prefill` measures cold prefill only. |
-| `summarize.py` | Markdown tables from the JSONL: decode, c2 total, deep prefill, acceptance and correctness. |
-
-Run it with `qwen38-flash-next/thermal-guard.sh` active as `spec-ab-guard`. The
-production watchdog stops `llamacpp`, not the transient unit. Production is down for the
-whole run, about 85 minutes for 6 arms × 3 repetitions.
+CT 120 was removed on 2026-12-07 ([pro-v620](../README.md#ct-120-provisioning)). The measurements
+below are the record; the driver and probe are in git at
+[`65b5e78`](https://github.com/marchah/Proxmox/tree/65b5e78/pro-v620/spec-ab).
 
 ## Measurements — 2026-09-22
 

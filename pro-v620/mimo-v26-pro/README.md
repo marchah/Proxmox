@@ -76,37 +76,19 @@ layer moved to the cards costs 7.17 GiB of VRAM and frees the same in RAM:
   which its limit cannot hold beside the experts. Requests then read evicted experts back
   from the store, 188–538 GiB per probe in the baseline's first fit pass. `dio` pins them
   as GTT, which amdgpu caps at half of RAM (251.8 GiB).
-- The VRAM checks do not see store reads. `page-in-sampler.sh` logs the store's reads and
-  CT 123's memory, and `page-in-summary.py` reports them per sweep cell.
+- The VRAM checks do not see store reads: log the store's reads beside a run.
 
 ## Test setup
 
-The test record ran MiMo in CT 123 on both cards, in place of Flash-Next. This setup is
-retired: CT 123 was removed on 2026-12-03. The steps below record how the test ran, from
-this directory on the Proxmox host as root:
+The test record ran MiMo in CT 123 on both cards, in place of Flash-Next. CT 123 was removed on
+2026-12-03. Its installer, launcher, env file and stage scripts are in git at
+[`65b5e78`](https://github.com/marchah/Proxmox/tree/65b5e78/pro-v620/mimo-v26-pro).
 
-```bash
-VMID=123 ./install.sh --download     # env, launcher, unit; download and verify 9 files
-pct exec 123 -- journalctl -u mimo-dl --no-pager -n 20
-cd ../glm53-flash
-TEST_MODEL=mimo TEST_CPUSET=0-47 ./ct123-test-host.sh two-card   # CT 120 stopped first
-./ct123-test-host.sh restore         # Flash-Next back on GPU 2; CT 120's autostart restored
-```
-
-- `install.sh` installs the `llamacpp-mimo` unit without enabling it. The unit conflicts
-  with `llamacpp-qwen38fn`, `llamacpp-glm53f` and `llamacpp`, so starting it stops whichever
-  one runs.
-- `TEST_MODEL=mimo` sets CT 123's memory to 488 GiB, which leaves the host 15.5 GiB with
-  every other guest shut down. `restore` retires every test unit and puts back the limits
-  from before the first test.
-- `mimo.env` is the baseline record's best configuration: the Q8_0 MTP head at n-max 1,
-  `-ncmoe 68`, split `58,12`, anonymous memory, batch 4096 and micro-batch 2048, op-offload
-  threshold 1024, 32 pinned threads, f16 KV, 65,536 tokens in two slots.
-- The sweep in [`../qwen38-flash-next/`](../qwen38-flash-next/README.md#benchmark-tools)
-  drives it with `UNIT=llamacpp-mimo N_BLOCKS=70`. `run-stage.sh fit|fit2|mtp|timed` runs
-  one stage of the baseline record with its samplers; `WAIT_DOWNLOAD=true SETUP=true` queues
-  stage 1 behind the download and does the two-card setup. `run-rest.sh` chains stages 2
-  and 3 and the restore, with `pick-nmax.py` applying stage 2's rule.
+- CT 123 had 488 GiB of memory, which left the host 15.5 GiB with every other guest shut down.
+- The baseline record's best configuration: the Q8_0 MTP head at n-max 1, `-ncmoe 68`, split
+  `58,12`, anonymous memory, batch 4096 and micro-batch 2048, op-offload threshold 1024, 32
+  pinned threads, f16 KV, 65,536 tokens in two slots. Micro-batch 4096 overflows GPU 1's
+  prefill buffers.
 - MTP runs as `--spec-type draft-mtp --spec-draft-n-max N -md <mtp GGUF>`.
 
 ## llama.cpp support
@@ -123,11 +105,3 @@ Plans and results of each test campaign, per [TEST-RECORDS.md](../TEST-RECORDS.m
 | Date | Build | Backend | Record | Status |
 | --- | --- | --- | --- | --- |
 | 2026-10-15 | b11583 | Vulkan, Mesa 26.2.4 | [Baseline speed on two V620s and 512 GB of DDR4](runs/2026-10-15-baseline.md) | done |
-
-## Local validation
-
-```bash
-shellcheck -S warning ./*.sh ./llamacpp-serve-mimo
-python3 -m py_compile page-in-summary.py pick-nmax.py
-../glm53-flash/ct123-test-host-test.sh
-```

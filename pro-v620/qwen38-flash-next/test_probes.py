@@ -373,7 +373,7 @@ class ProbeTests(unittest.TestCase):
         self.assertNotIn("Reference: `mtp`", report)
 
     def test_summary_never_picks_a_faulty_or_unmeasured_cell_as_reference(self):
-        # strata-cell.py marks engine stall/non-finite lines and missing residency readings.
+        # A Strata cell marks engine stall/non-finite lines and missing residency readings.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for label, rate, extra in [("control", 14, {}), ("valid", 15, {}),

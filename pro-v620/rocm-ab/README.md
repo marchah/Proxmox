@@ -1,9 +1,9 @@
 # Vulkan vs ROCm on the V620
 
 Measures llama.cpp's Vulkan and ROCm backends on GPU 2 (`0000:83:00.0`), and what running in
-a VM costs. ROCm needs AMD's own `amdgpu-dkms` kernel driver for discrete Radeon cards, which
-an LXC cannot load beside the host kernel's in-tree `amdgpu`, so the ROCm setup runs in a
-passthrough VM.
+a VM costs. The ROCm setup ran in a passthrough VM on AMD's `amdgpu-dkms` kernel driver. ROCm
+also runs in an LXC on the host's in-tree `amdgpu`, as in CT 125
+([ds41](../ds41/README.md)); this comparison did not measure that.
 
 | Setup | Where | Kernel driver | Backend |
 | --- | --- | --- | --- |
@@ -11,8 +11,10 @@ passthrough VM.
 | B | VM 301 | `amdgpu-dkms` 7.1.3 (driver 31.50) | Vulkan (RADV) |
 | C | VM 301 | `amdgpu-dkms` 7.1.3 (driver 31.50) | ROCm 10.0 |
 
-A vs B isolates the VM and its driver; B vs C isolates the backend. Each comparison is its
-own phase, started only after the previous one has been reviewed.
+A vs B isolates the VM and its driver; B vs C isolates the backend. Each comparison was its
+own phase. VM 301 and its model volume were removed on 2026-10-07; the scripts that built the VM
+and ran the phases are in git at
+[`65b5e78`](https://github.com/marchah/Proxmox/tree/65b5e78/pro-v620/rocm-ab).
 
 Held equal across setups: llama.cpp `b11018` release builds (Vulkan `d5ae7502…`, ROCm
 `6658e965…`), byte-identical models, Mesa `25.2.8-0ubuntu0.24.04.2`, the GFX offset
@@ -128,7 +130,7 @@ Vulkan 5.5681 and 5.8564, ROCm 5.5668 and 5.8587.
 `run-spec.sh` ran CT 120's production server flags in VM 301 on both backends: 262k context,
 2 slots, q8_0 KV, FA, batch 4096 and `--reasoning off`. Vulkan used CT 120's ubatch 1024;
 ROCm used 512, the most it fits (the script's defaults). Each backend had a non-speculative
-control and MTP at draft lengths 2, 3 and 4. The prompts were `../spec-ab/spec-probe.py`'s:
+control and MTP at draft lengths 2, 3 and 4. The prompts were those of [spec-ab](../spec-ab/README.md):
 short code, prose and JSON (greedy and sampled), two concurrent streams, 16k/48k deep
 contexts and a tool call. Figures are medians over 3 rotated repetitions, in tok/s, with
 GPU 2 at 0 mV.
@@ -252,13 +254,12 @@ repetitions:
   throughput does not decide it. The rest does:
   - ROCm cannot run the production ubatch, and has 267 MiB of VRAM left where RADV
     overflows to GTT. A ROCm OOM aborts the server; a RADV spill only slows it.
-  - It needs the passthrough VM, which the host's thermal watchdog cannot see.
+  - The passthrough VM it ran in is out of the host thermal watchdog's sight.
   - It decodes 7–16% slower in single-stream chat and tool calls.
 - **For a dense coder, ROCm is faster.** With Qwen3.8-27B Q4 and MTP on both backends,
   ROCm finishes a 126k coding-agent session 24% sooner, and two concurrent agents 23%
   sooner. Vulkan decodes faster but prefills far slower, and coding agents prefill far more
-  than they generate. ROCm needs the passthrough VM, and gives two agents ~96k context each
-  where Vulkan fits 128k.
+  than they generate. ROCm gives two agents ~96k context each where Vulkan fits 128k.
 - **Not yet measured:** ROCm on a large MoE with experts offloaded to the CPU
   (`--n-cpu-moe`), GPU 2's intended workload. That workload is prefill-bound
   ([qwen38-flash-next](../qwen38-flash-next/README.md)), which is where ROCm is strongest,
@@ -268,97 +269,20 @@ repetitions:
 - **The −100 mV undervolt corrupts compute on both cards** under prefill load. That is a
   production finding independent of the backend question.
 
-## Files
+## Method
 
-| File | Where | Role |
-| --- | --- | --- |
-| `stage-host.sh` | host | Copies both models to a temporary thin volume, fetches and checks the release tarballs, the cloud image and wikitext-2. |
-| `create-vm.sh` | host | Creates VM 301: q35, OVMF with Secure Boot off, 16 vCPU, 64 GiB, guest agent on. |
-| `stage-guest.sh` | host | Copies the harness, the release builds and the models into the guest, sha256-checked and idempotent. |
-| `guest-setup.sh` | VM | `amdgpu-dkms` for every installed kernel, Mesa pinned to the production build, OverDrive enabled. |
-| `guest-rocm.sh` | VM | ROCm 10.0 runtime and gfx1030 BLAS only; fails if the llama.cpp ROCm build has an unresolved library. |
-| `card.sh` | host | Moves the card between the host and the VM: `to-vm`, `to-host`, `restore`, `status`. |
-| `bench.sh` | CT 123 / VM | One round of one setup: llama-bench, llama-batched-bench, optional perplexity, 1 s GPU telemetry. |
-| `run-phase.sh` | host | One phase: three rounds `X Y \| Y X \| X Y`, then restores production. |
-| `summarize.py` | anywhere | Markdown tables from one phase's results. |
-| `run-spec.sh` | host | Phase 4: CT 120's server flags in the VM, per backend, with and without MTP, measured by `../spec-ab/spec-probe.py`. |
-| `replay-ct120.py` | CT 120 | Replays CT 120's journaled requests under the measured ROCm/Vulkan ratios. |
-| `run-coder.sh` | host | Phase 5: the dense coder per backend, with and without DFlash2, one `agent-sim.py` session per arm. |
-| `agent-sim.py` | VM | A scripted coding-agent session growing to ~126k tokens; one JSONL row per turn. |
-| `summarize-coder.py` | anywhere | Phase 5 tables by depth band, session time and correctness. |
-| `fit-probe.sh` | host | Loads two-slot coder configurations in the VM and reports which fit, with VRAM and GTT. |
+Each phase ran three rounds, `X Y | Y X | X Y`, with production stopped. Per round and model:
+`llama-bench -p 512 -n 128 -d 0,8192,32768 -r 3` and `llama-batched-bench -npp 512 -ntg 128
+-npl 1,2,4`, both with `-fa on -ctk q8_0 -ctv q8_0 -b 2048 -ub 1024 -t 8` and no speculative
+decoding. Round 1 added perplexity on wikitext-2 (40 × 2048) as a correctness gate. Each run
+started once the junction was at or below 50 °C.
 
-## Preparing the VM
+For another VM test:
 
-Once, from a pro-v620 checkout on the host at `/root/rocm-ab/src`. Build
-`spec-ab/deep-context.txt` first, as `../spec-ab/run-ab.sh`'s header shows; it is not committed.
-
-```sh
-bash rocm-ab/stage-host.sh                        # models to a thin volume, release builds, image
-bash rocm-ab/create-vm.sh                         # VM 301, no GPU yet
-qm start 301                                      # booting without the card leaves production alone
-bash rocm-ab/stage-guest.sh                       # harness, builds and models into the guest
-ssh ubuntu@<vm> sudo bash /opt/rocm-ab/guest-setup.sh   # amdgpu-dkms, pinned Mesa
-ssh ubuntu@<vm> sudo bash /opt/rocm-ab/guest-rocm.sh    # ROCm 10.0 (phases with setup C)
-qm shutdown 301
-```
-
-`stage-guest.sh` checks every file by sha256 and copies only what is missing or different,
-so rerun it after editing a harness script. The fresh cloud image has no QEMU guest agent, so
-on first use it reaches the VM by its DHCP name (`rocm-ab.lan`) and installs the agent, which
-`card.sh` and the runners need. `ONLY` limits which models it stages; the header
-lists the regex for each phase. To restage with the card already assigned to the VM, run
-`qm set 301 --delete hostpci0` first: `card.sh to-vm` adds it back.
-
-## Running a phase
-
-`run-phase.sh`, `run-spec.sh`, `run-coder.sh` and `card.sh` require `CT` and `CT_SERVICE`:
-the container that serves GPU 2 on the host (setup A) and its model unit. The phases ran
-with CT 123, which was removed on 2026-12-03. `card.sh` looks for the card's nodes in the
-container's `lxc.mount.entry` lines, as CT 123 mounted it; CT 125-127 take the card through
-device entries instead, so a new run needs that check ported first.
-
-```sh
-# host, from /root/rocm-ab/src (pro-v620 layout)
-systemd-run --unit=rocm-ab-p1 --collect -E CT=<ct> -E CT_SERVICE=<unit> bash rocm-ab/run-phase.sh p1 A B
-journalctl -fu rocm-ab-p1
-```
-
-`run-phase.sh` disables `CT_SERVICE` for the phase, binds the model volume into `CT`
-read-only, and when the phase finishes or fails it runs `card.sh restore`: the card returns
-to `amdgpu` at `AB_OFFSET_MV` (default 0), and `CT_SERVICE` is re-enabled. GPU 1
-(`0000:03:00.0`) is never touched. With `GPU1_HEALTH` set to the `/health` URL of a model
-server on GPU 1, `card.sh` checks after every move that it still answers.
-
-⚠️ **Cancelling with `systemctl stop` skips the restore.** Stopping the unit kills the whole
-process group, so the restore started by the exit trap dies too, leaving the card on `vfio-pci`
-and `CT` stopped. Run `CT=<ct> CT_SERVICE=<unit> bash rocm-ab/card.sh restore` after stopping
-any run. `SMOKE=1` runs one round with tiny shapes to check the pipeline.
-
-Per round and model: `llama-bench -p 512 -n 128 -d 0,8192,32768 -r 3` and
-`llama-batched-bench -npp 512 -ntg 128 -npl 1,2,4`, both with `-fa on -ctk q8_0 -ctv q8_0
--b 2048 -ub 1024 -t 8` and no speculative decoding. Round 1 adds perplexity on wikitext-2
-(40 × 2048) as a correctness gate. Each run starts once the junction is at or below 50 °C.
-
-## Safety
-
-- The production thermal watchdog stops services, not hand-run benchmarks, and cannot read a
-  passed-through card. `run-phase.sh` runs
-  [`thermal-guard.sh`](../qwen38-flash-next/thermal-guard.sh) on whichever side holds the
-  card. On the host its patterns name only the bench tools: `llama-server` would also match
-  a model server in another container, whose processes the host can see.
-- `card.sh` refuses to unbind while host processes hold the card, waits for QEMU to release
-  it before rebinding, and stops if the DRM node names `CT` mounts have changed.
-- Moving the card clears its OverDrive state. Each move re-applies `AB_OFFSET_MV` on that
-  side and checks it.
-
-## Teardown after the last phase
-
-Done on 2026-10-07: VM 301, CT 123's `mp1` and the `rocm-ab-models` volume no longer
-exist. A new run starts again from [Preparing the VM](#preparing-the-vm).
-
-```sh
-qm destroy 301 --purge
-pct set 123 -delete mp1
-umount /mnt/rocm-ab-models && lvremove -y pve/rocm-ab-models
-```
+- Moving a card between the host and a VM clears its OverDrive state, so apply and check the
+  voltage offset again on each side.
+- Unbind a card only when no host process holds it, and wait for QEMU to release it before
+  rebinding. Check afterwards that the DRM node names the containers use have not changed.
+- The host's thermal watchdog cannot read a passed-through card. Run a guard in the guest.
+- Stopping a test's systemd unit also kills the restore its exit trap started, which leaves the
+  card on `vfio-pci`.

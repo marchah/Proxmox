@@ -94,7 +94,7 @@ Every cell must also pass the harness gates:
 ## Method
 
 - **Harness:** the commit that adds this plan, staged with `../push-harness.sh`. It adds
-  [`text-repeat.py`](../../strata/text-repeat.py), which prints, per cell, the rows with one text
+  [`text-repeat.py`](https://github.com/marchah/Proxmox/blob/65b5e78/pro-v620/strata/text-repeat.py), which prints, per cell, the rows with one text
   in every pass and the number of different texts per row; `--against CELL` also prints the rows
   each cell shares with that cell. `test_strata_cell.py` covers it, and each of three mutations
   fails a test. On the pipeline record's stage B and C data it reproduces the record's counts.

@@ -41,68 +41,26 @@ The first shard holds metadata only. In the UD-Q4_K_XL tensors:
 
 ## Test setup
 
-The test records ran GLM in CT 123, on GPU 2 or on both cards, in place of Flash-Next.
-This setup is retired: CT 123 was removed on 2026-12-03, so `ct123-test-host.sh` and the
-`VMID=123` steps below have no container to act on. They record how the tests ran, from
-this directory on the Proxmox host as root:
+The test records ran GLM in CT 123, on GPU 2 or on both cards, in place of Flash-Next. CT 123
+was removed on 2026-12-03. Its installer, launcher, env files and card-moving script are in git
+at [`65b5e78`](https://github.com/marchah/Proxmox/tree/65b5e78/pro-v620/glm53-flash).
 
-```bash
-VMID=123 ./install.sh --download     # env, launcher, reload helper, unit; verify the model
-pct exec 123 -- journalctl -u glm53f-dl --no-pager -n 20
-./ct123-test-host.sh one-card        # Flash-Next disabled; CT 123 at 240 GiB and 48 cores
-./ct123-test-host.sh two-card        # also GPU 1; CT 120 must be stopped
-VMID=123 ENV_FILE=glm53f-bench.env ./install.sh   # after one-card: the best configuration
-./ct123-test-host.sh restore         # Flash-Next back on GPU 2; CT 120's autostart restored
-./ct123-test-host.sh status
-VMID=123 ./install-llamacpp-release.sh   # another pinned release beside b11505, for a build A/B
-```
-
-- `install.sh` installs the `llamacpp-glm53f` unit without enabling it. The unit conflicts
-  with `llamacpp-qwen38fn` and `llamacpp`, so starting it stops either one.
-- `ct123-test-host.sh` keeps CT 120 from autostarting onto GPU 1 while CT 123 holds it,
-  and points the thermal watchdog's map at the unit that owns each card. It never starts
-  CT 120. `TEST_MODEL=mimo` sets CT 123 up for
-  [MiMo-V2.6-Pro-RL](../mimo-v26-pro/README.md#test-setup) instead, and `TEST_ENGINE=maya` for
-  GLM on [Project Maya](../maya/README.md); `engine` hands the cards to the other GLM engine
-  without a restart. A test retires Flash-Next's engine, llama.cpp or Strata, and `restore`
-  retires every test unit and enables the Flash-Next engine that was enabled before.
-- Once CT 123's config narrows the DRM cgroup rule to its cards' minors (HIP needs it; see
-  [Strata](../strata/README.md#what-is-installed)), every card change rewrites the rule to the
-  cards CT 123 then binds.
 - **CPUs:** Proxmox gives a container a random set of `cores` CPUs at every start, and CPU
-  n and n+32 share one of the 7532's 32 cores.
-  - At 48 CPUs that can leave cores out. CT 123's start on 2026-10-13 covered 30 of 32.
-  - `TEST_CPUSET=0-47 ./ct123-test-host.sh one-card` fixes the set to all 32 cores, plus
-    16 second threads. The set must name 48 distinct CPUs the host has online; otherwise
-    the script changes nothing.
-  - A run without `TEST_CPUSET`, and `restore`, give the choice back to Proxmox.
-  - `status` shows the set and the cores it covers.
-- `glm53f.env` starts with every routed expert in host RAM (`-ncmoe 46`), which fits one
-  card.
-- `glm53f-bench.env` is the best configuration from the configurations record, at one 64k
-  slot: `-ncmoe 46`, `dio`, batch and micro-batch 4096, 32 threads, f16 KV and MTP at
-  n-max 2. With `llamacpp-glm53f` started, `make bench GPU=2 MODEL=glm53f` ran the usage
-  batch on it from the Mac (it now stops with an error); `ct123-test-host.sh restore` put
-  Flash-Next back. The sweep in [`../qwen38-flash-next/`](../qwen38-flash-next/README.md#benchmark-tools)
-  drives it with `UNIT=llamacpp-glm53f N_BLOCKS=46`.
-- `glm53f-long.env` holds the winners of the long-tasks record's stages 1–4 (#106):
+  n and n+32 share one of the 7532's 32 cores. At 48 CPUs that can leave cores out: CT 123's
+  start on 2026-10-13 covered 30 of 32. The tests fixed the set to `0-47`, all 32 cores plus
+  16 second threads.
+- **The best configuration from the configurations record,** at one 64k slot: `-ncmoe 46`,
+  which keeps every routed expert in host RAM and fits one card, `dio`, batch and micro-batch
+  4096, 32 threads, f16 KV and MTP at n-max 2.
+- **The winners of the long-tasks record's stages 1–4 (#106):**
   - b11583 and `GGML_OP_OFFLOAD_MIN_BATCH=512`;
   - `-ncmoe 45` at micro-batch 2048;
   - MTP n-max 2 at p-min 0.2;
-  - 32 threads pinned to CPUs 0–31, which needs `TEST_CPUSET=0-47`.
-
-  `glm53f-bench-b11583.env` is `glm53f-bench.env` on b11583, that record's stage 5
-  control.
-- `MODEL_VK_VISIBLE_DEVICES` limits the cards llama-server sees (`GGML_VK_VISIBLE_DEVICES`,
-  by vulkaninfo's index). The launcher exports it only when set: an empty value hides
-  every card.
-- `install-llamacpp-release.sh` unpacks a pinned Vulkan release to
-  `/opt/llamacpp/llama-<tag>/` after checking its SHA-256. It leaves
-  `/opt/llamacpp/current` and every env file alone, so a sweep cell picks the build with
-  `ENV="LLAMACPP_DIR=..."`.
-- The env file's variables reach llama-server, because the launcher sources it with
-  `set -a`. `GGML_OP_OFFLOAD_MIN_BATCH` (default 32) is the batch size from which Vulkan
-  computes RAM-resident experts on the card; it must never be set empty, which reads as 0.
+  - 32 threads pinned to CPUs 0–31.
+- `GGML_VK_VISIBLE_DEVICES` limits the cards llama-server sees, by vulkaninfo's index. An
+  empty value hides every card.
+- `GGML_OP_OFFLOAD_MIN_BATCH` (default 32) is the batch size from which Vulkan computes
+  RAM-resident experts on the card. An empty value reads as 0.
 
 ## llama.cpp support
 
@@ -130,10 +88,3 @@ Plans and results of each test campaign, per [TEST-RECORDS.md](../TEST-RECORDS.m
 | 2026-10-13 | b11505 | Vulkan, Mesa 26.2.4 | [The batch's ingestion notes and brief VRAM rises](runs/2026-10-13-findings.md) | done |
 | 2026-10-13 | b11505, b11583 | Vulkan, Mesa 26.2.4 | [Tuning one 64k slot for long tasks (#106)](runs/2026-10-13-long-tasks.md) | done |
 | 2026-10-16 | Project Maya v1.1.15; b11583 | HIP, ROCm 10.0; Vulkan, Mesa 26.2.4 | [Project Maya in place of llama.cpp](runs/2026-10-16-maya.md) | done |
-
-## Local validation
-
-```bash
-shellcheck -S warning ./*.sh ./llamacpp-serve-glm53f ./llamacpp-glm53f-reload
-./ct123-test-host-test.sh     # ct123-test-host.sh against a mocked host
-```

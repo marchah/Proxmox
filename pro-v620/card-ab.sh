@@ -5,9 +5,7 @@
 #   VMID=<ct> ./qwen38-flash-next/thermal-guard.sh        # another shell
 #   VMID=<ct> ./card-ab.sh
 #
-# VMID is required: a container that holds both cards. The 2026-10-08 record ran in CT 120,
-# which ./qwen38-flash-next/ct120-cutover.sh gave both cards; CT 120 was removed on
-# 2026-12-07, and the cutover is retired.
+# VMID is required: a container that holds both cards (ds41/ds41-host.sh take).
 #
 # Rounds alternate which card runs first, so thermal drift cannot favour one. While each
 # bench runs, both cards' clock, power, junction temperature and VRAM are sampled every
@@ -59,7 +57,8 @@ mkdir -p "$OUT_DIR"
 # llama-bench needs the cards to itself. Stop the container's servers and start again on
 # exit only those that were running.
 was_active=()
-for unit in llamacpp llamacpp-qwen38fn; do
+for unit in nemochonk-llama strata-deepseek maya-deepseek qwen4@split qwen4@tensor qwen4@gpu1 \
+            qwen4@gpu2 llamacpp; do
   if pct exec "$VMID" -- systemctl is-active --quiet "$unit"; then
     was_active+=("$unit")
     pct exec "$VMID" -- systemctl stop "$unit"
