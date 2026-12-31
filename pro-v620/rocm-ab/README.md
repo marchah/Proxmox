@@ -103,7 +103,7 @@ median of three interleaved rounds, with the min–max in brackets. Units are to
 
 Treating a request as new prefill P plus decode D at 32k depth, ROCm finishes sooner only
 when P/D exceeds about 9.5 (MoE) or 8 (dense). These measurements exclude speculative
-decoding, which CT 120 uses and which speeds Vulkan decode by +49–77%
+decoding, which CT 120 used and which speeds Vulkan decode by +49–77%
 ([`../spec-ab/`](../spec-ab/README.md)).
 
 ## Phase 3 — B vs C: the same result with the VM held constant (2026-10-01)

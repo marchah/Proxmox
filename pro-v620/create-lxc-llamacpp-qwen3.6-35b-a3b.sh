@@ -61,8 +61,8 @@ TEMPLATE_STORAGE="${TEMPLATE_STORAGE:-local}"
 TEMPLATE="${TEMPLATE:-ubuntu-24.04-standard_24.04-2_amd64.tar.zst}"
 ROOT_STORAGE="${ROOT_STORAGE:-local-lvm}"
 ROOT_SIZE_GB="${ROOT_SIZE_GB:-32}"
-# Shared GGUF store (../README.md#host-storage), bind-mounted at /models. CT 123
-# binds the same directory, so a model downloaded by either container serves both.
+# Shared GGUF store (../README.md#host-storage), bind-mounted at /models. The other
+# model containers (CT 125-130) bind the same directory read-only.
 MODELS_DIR="${MODELS_DIR:-/mnt/models/store}"
 # The model lives in VRAM (all layers offloaded), so the container needs host RAM
 # only for the llama-server process and the GGUF's (reclaimable) mmap page cache

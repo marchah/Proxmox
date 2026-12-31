@@ -9,8 +9,7 @@ Qwen3.8-Flash-Next (`qwen4exp`, 180B total / 6B active) used four `UD-Q4_K_XL`
 GGUF shards totaling 111.33 GB. Its PLE table and part of the routed experts stayed
 in system RAM ([host memory bandwidth](../host-memory/README.md)). From 2026-09-18 to
 2026-10-31 it was served from **CT 123 `gpu2`, one V620 at `0000:83:00.0`**, leaving CT
-120's Qwen3.6 service on the other card. Since 2026-10-31 that card serves
-DeepSeek-V4.1-Flash from CT 125 ([ds41](../ds41/README.md)).
+120's Qwen3.6 service on the other card.
 
 ## Configurations
 
