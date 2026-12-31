@@ -48,7 +48,8 @@ Qwen3.5-9B Q4_K_M on Vulkan (RADV), 64k context in four slots, thinking on, meas
 
 ## Two V620s on the B550
 
-The second card sat on a chipset slot at PCIe Gen3 x4, the first on a CPU slot at Gen4 x16.
+One card sat on a CPU slot at PCIe Gen4 x16, the other on a chipset slot at Gen3 x4. The slot
+test identified the cards by slot, not by `unique_id`, so it does not say which card was where.
 
 - **The x4 slot cost a fixed 3.5–4 ms per decoded token** (llama.cpp b10361, 2026-08-22,
   `llama-bench`, three interleaved rounds). That is 22% of decode on Qwen3.6-35B-A3B, which
