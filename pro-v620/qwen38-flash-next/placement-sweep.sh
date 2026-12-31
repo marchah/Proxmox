@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Sweep MoE server configurations in one container and report, per cell, decode/prefill by
 # prompt class and context depth plus per-card VRAM and GTT. VMID (the container) and UNIT
-# (its llamacpp-* model unit) are required. N_BLOCKS and NCMOE_LIST default to
+# (its llamacpp-* model unit) are required; README.md, "Benchmark tools", says what that unit's
+# launcher must read. N_BLOCKS and NCMOE_LIST default to
 # Qwen3.8-Flash-Next's 48 blocks; set them for another model.
 # Runs on the Proxmox HOST as root, from this directory.
 #
@@ -164,11 +165,20 @@ if [ -z "$HARNESS_COMMIT" ]; then
 fi
 mkdir -p "$OUT_DIR"
 
-# The cards passed through to this container, from its by-path bind mounts. Reading them
-# from the config keeps VRAM readings on the container's own cards: a fixed address read
-# CT 120's card while sweeping CT 123.
-mapfile -t CARDS < <(pct config "$VMID" | grep -oE 'pci-0000:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9]' \
-                     | sed 's/^pci-//' | sort -u)
+# The cards passed through to this container: an address in a by-path mount, or a render node as
+# ../ds41/ds41-host.sh passes it. Reading them from the config keeps VRAM readings on the
+# container's own cards: a fixed address read CT 120's card while sweeping CT 123.
+ct_cards() {
+  local conf node
+  conf="$(pct config "$1")" || return 1
+  {
+    grep -oE 'pci-0000:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9]' <<<"$conf" | sed 's/^pci-//' || true
+    for node in $(grep -oE '/dev/dri/renderD[0-9]+' <<<"$conf"); do
+      basename "$(readlink -e "/sys/class/drm/${node##*/}/device" || echo "$node")"
+    done
+  } | sort -u
+}
+mapfile -t CARDS < <(ct_cards "$VMID")
 [ "${#CARDS[@]}" -ge 1 ] || die "no passed-through GPU in CT ${VMID}'s config"
 if [ "${#CARDS[@]}" -eq 1 ] && [ "${CPU_ONLY:-false}" != "true" ]; then
   ONE_GPU=true

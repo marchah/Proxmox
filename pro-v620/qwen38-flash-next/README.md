@@ -136,10 +136,18 @@ Plans and results of each test campaign, per [TEST-RECORDS.md](../TEST-RECORDS.m
 
 ## Benchmark tools
 
-These tools are not tied to Flash-Next. `placement-sweep.sh` requires `VMID` and `UNIT`, the
-container and its model unit; its `N_BLOCKS` and `NCMOE_LIST` default to Flash-Next's 48
-blocks, so set them for another model. `thermal-guard.sh` stops `UNIT` on a trip only when it
+These tools are not tied to Flash-Next. The probes run against any llama-server, and
+`thermal-guard.sh` beside any llama.cpp benchmark; it stops `UNIT` on a trip only when it
 is set.
+
+`placement-sweep.sh` requires `VMID` and `UNIT`, the container and its model unit. The unit is
+named `llamacpp-<name>`, and its launcher `/usr/local/bin/llamacpp-serve-<name>` sources
+`/etc/llamacpp-<name>.env` and turns the `MODEL_*` settings the sweep writes there into
+llama-server flags. No script in the repo installs such a unit now. Flash-Next's launcher,
+env file and installer
+[at `65b5e78`](https://github.com/marchah/Proxmox/tree/65b5e78/pro-v620/qwen38-flash-next)
+are an example to adapt. `N_BLOCKS` and `NCMOE_LIST` default to Flash-Next's 48 blocks, so set
+them for another model.
 
 Stage this directory on the host with [`../push-harness.sh`](../push-harness.sh) and
 run it from `/root/harness/<sha12>/pro-v620/qwen38-flash-next/`; the sweep refuses an
