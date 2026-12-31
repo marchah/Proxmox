@@ -81,12 +81,12 @@ CT 126, CT 128 and CT 130 also run on both cards, for tests, and are stopped oth
 | Guide | Covers |
 | --- | --- |
 | [pro-v620/](pro-v620/README.md) | The V620s: passthrough, recovery after a DRM renumber, and CT 120, removed on 2026-12-07: its settings, provisioner and backup |
-| [qwen38-flash-next/](pro-v620/qwen38-flash-next/README.md) | Qwen3.8-Flash-Next, retired with CT 123 on 2026-12-03: its CPU/GPU placement measurements, and the sweep tools and thermal guard |
+| [qwen38-flash-next/](pro-v620/qwen38-flash-next/README.md) | The sweep tools and thermal guard, and Qwen3.8-Flash-Next's CPU/GPU placement measurements (retired with CT 123) |
 | [host-memory/](pro-v620/host-memory/README.md) | The host's memory bandwidth, the BIOS settings that act on it, and the DIMM thermal throttle |
-| [strata/](pro-v620/strata/README.md) | The Strata engine on HIP (ROCm 10.0) for Flash-Next in CT 123, retired on 2026-12-03, and its sweep tools |
 | [ds41/](pro-v620/ds41/README.md) | CT 125-128: CT 125's NemoChonk server, DeepSeek-V4.1-Flash on Strata's engine, llama.cpp and Project Maya, and moving the cards between containers |
 | [qwen4/](pro-v620/qwen4/README.md) | CT 130: Qwen4-35B-A3B on llama.cpp's Vulkan build for coding agents, its server layouts and test records |
-| [glm53-flash/](pro-v620/glm53-flash/README.md), [maya/](pro-v620/maya/README.md), [mimo-v26-pro/](pro-v620/mimo-v26-pro/README.md) | GLM-5.3-Flash and MiMo-V2.6-Pro-RL: tested, not deployed |
+| [strata/](pro-v620/strata/README.md), [maya/](pro-v620/maya/README.md) | Notes on two engines tested in CT 123: Strata for Flash-Next, Project Maya for GLM-5.3-Flash |
+| [glm53-flash/](pro-v620/glm53-flash/README.md), [mimo-v26-pro/](pro-v620/mimo-v26-pro/README.md) | GLM-5.3-Flash and MiMo-V2.6-Pro-RL: tested, not deployed |
 | [spec-ab/](pro-v620/spec-ab/README.md) | Speculative decoding on CT 120, before its removal: MTP, draft length, DFlash |
 | [rocm-ab/](pro-v620/rocm-ab/README.md) | Vulkan against ROCm in a passthrough VM |
 | [undervolt/](pro-v620/undervolt/README.md), [gpu-blower-control/](pro-v620/gpu-blower-control/README.md), [gpu-thermal-watchdog/](pro-v620/gpu-thermal-watchdog/README.md) | Power, fans, and the watchdog that stops a service at 102 °C junction / 101 °C memory |

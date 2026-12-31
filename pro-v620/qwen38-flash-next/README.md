@@ -3,7 +3,9 @@
 > **Retired 2026-12-03.** CT 123 was removed. The Flash-Next weights and Strata's
 > Flash-Next data were deleted from the model store, and CT 120's two-card alternative
 > (the `llamacpp-qwen38fn` service and its files) from CT 120. This README is kept for
-> reference: the configurations, measurements and test records below are as recorded.
+> reference: the configurations, measurements and test records below are as recorded. The
+> installers, launchers and env files are in git at
+> [`65b5e78`](https://github.com/marchah/Proxmox/tree/65b5e78/pro-v620/qwen38-flash-next).
 
 Qwen3.8-Flash-Next (`qwen4exp`, 180B total / 6B active) used four `UD-Q4_K_XL`
 GGUF shards totaling 111.33 GB. Its PLE table and part of the routed experts stayed
@@ -15,7 +17,6 @@ in system RAM ([host memory bandwidth](../host-memory/README.md)). From 2026-09-
 
 | Setting | CT 123: deployed | CT 120: two-card alternative, not deployed |
 | --- | --- | --- |
-| Env file | `qwen38fn-gpu2.env` | `qwen38fn.env` |
 | Binary tree | `llama-b12052` (release tarball) | `llama-b11505` (release tarball) |
 | GPUs | one, `0000:83:00.0` | both V620s |
 | CPU expert layers | 37 | 16 |
@@ -31,8 +32,8 @@ in system RAM ([host memory bandwidth](../host-memory/README.md)). From 2026-09-
 Vulkan requires **b11013 or later** for the hyper-connection operations. A
 registered `qwen4exp` architecture alone does not establish backend support.
 [Strata](../strata/README.md), an engine for this model on HIP, was installed into CT 123
-beside llama.cpp and served the same files; `../strata/use-engine.sh` switched between them.
-From 2026-10-16 CT 123 served Strata, the owner's choice.
+beside llama.cpp and served the same files. From 2026-10-16 CT 123 served Strata, the owner's
+choice.
 
 On GPU 2, against that configuration, Strata v0.1.44.1 decoded 49.2 t/s against 18.2, and
 read a 23k-token prompt at 1,008 t/s against 340. Both were measured in chat mode with
@@ -47,62 +48,16 @@ With it, the greedy text changes between server starts unless `--adapt-swaps 0` 
 Measurements live in the [test records](#test-records), each with its build and
 hardware.
 
-## Deployment
+## Memory
 
-Retired with CT 123 on 2026-12-03: the steps below record how the model was deployed, and
-no container or model files remain for them.
-
-Run from this directory on the Proxmox host as root. `install.sh` needs an
-existing, running container with the `llamacpp` user, the selected binary and
-sufficient RAM/disk. It installs the env, launcher, reload helper and unit; it does
-not allocate GPUs, resize the container or start serving. Add `--download` to
-start/resume the model and projector download. Re-running it rewrites those files
-from this directory; the running server picks them up at its next restart.
-
-For CT 123:
-
-```bash
-VMID=123 ENV_FILE=qwen38fn-gpu2.env ./install.sh --download
-pct exec 123 -- journalctl -u qwen38fn-dl --no-pager -n 30
-# Once all four shards and the projector are verified:
-pct exec 123 -- systemctl restart llamacpp-qwen38fn
-pct exec 123 -- systemctl status llamacpp-qwen38fn
-curl http://gpu2:1234/v1/models
-# Restart at another context/slot layout and wait until it serves; the benchmark
-# batch used this (`make bench GPU=2`, which now stops with an error):
-pct exec 123 -- /usr/local/bin/llamacpp-qwen38fn-reload 65536 1
-```
-
-For the two-card CT 120 alternative, CT 120 served the GGUFs CT 123 already verified,
-since both containers bind the same [model store](../../README.md#host-storage). Add
-`--download` only if the store lacks them, and never while CT 123's download runs:
-
-```bash
-VMID=120 ./install.sh
-./ct120-cutover.sh to-qwen38fn
-./ct120-cutover.sh status
-./ct120-cutover.sh to-qwen36
-```
-
-The cutover restarts CT 120, gives it both cards, stops CT 123 and clears CT 123's
-`onboot`. Rollback restores the single-card workloads and CT 123's boot setting.
-The watchdog map changes with the owning service. **Never give both containers
-the same card**, including through automatic startup after a reboot.
-
-The cutover does not touch Hermes. CT 121's `/root/.hermes/config.yaml` names the
-served model in `model.default` and the five `auxiliary.*.model` pins. Set all six
-to the new alias in both directions, then restart `hermes`. llama-server ignores the
-request's `model` field, so a stale id still gets answers. It only shows up as the
-wrong model name in session and usage records.
-
-The model service and container keep swap disabled. The CPU expert weights and
-PLE table must stay resident. Tensor placement changes require a full reload, which
-under `auto` took 9–37 s on the cards and 62 s CPU-only in the 2026-10-08 sweeps, with
-the host page cache kept ([utilization record](runs/2026-10-08-utilization.md)).
+The CPU expert weights and PLE table must stay resident, so the service and the container ran
+with swap disabled. A change of tensor placement needs a full reload, which under `auto` took
+9–37 s on the cards and 62 s CPU-only in the 2026-10-08 sweeps, with the host page cache kept
+([utilization record](runs/2026-10-08-utilization.md)).
 
 ## Response contract
 
-The launcher sets `--reasoning off --reasoning-format auto`. This combination
+The launcher set `--reasoning off --reasoning-format auto`. This combination
 returns clean content for bare chat and all tested effort values (`none`, `low`,
 `medium`, `high`, `xhigh`). The probe's `--contract` mode checks that these requests
 succeed and that no `<think>` tags leak into `content`.
@@ -181,10 +136,18 @@ Plans and results of each test campaign, per [TEST-RECORDS.md](../TEST-RECORDS.m
 
 ## Benchmark tools
 
-These tools are not tied to Flash-Next. `placement-sweep.sh` requires `VMID` and `UNIT`, the
-container and its model unit; its `N_BLOCKS` and `NCMOE_LIST` default to Flash-Next's 48
-blocks, so set them for another model. `thermal-guard.sh` stops `UNIT` on a trip only when it
+These tools are not tied to Flash-Next. The probes run against any llama-server, and
+`thermal-guard.sh` beside any llama.cpp benchmark; it stops `UNIT` on a trip only when it
 is set.
+
+`placement-sweep.sh` requires `VMID` and `UNIT`, the container and its model unit. The unit is
+named `llamacpp-<name>`, and its launcher `/usr/local/bin/llamacpp-serve-<name>` sources
+`/etc/llamacpp-<name>.env` and turns the `MODEL_*` settings the sweep writes there into
+llama-server flags. No script in the repo installs such a unit now. Flash-Next's launcher,
+env file and installer
+[at `65b5e78`](https://github.com/marchah/Proxmox/tree/65b5e78/pro-v620/qwen38-flash-next)
+are an example to adapt. `N_BLOCKS` and `NCMOE_LIST` default to Flash-Next's 48 blocks, so set
+them for another model.
 
 Stage this directory on the host with [`../push-harness.sh`](../push-harness.sh) and
 run it from `/root/harness/<sha12>/pro-v620/qwen38-flash-next/`; the sweep refuses an
@@ -215,7 +178,7 @@ streams, and `DEVICE`, the card a one-GPU cell runs on. `VK_DEVICES` limits the 
 server sees (`GGML_VK_VISIBLE_DEVICES`), so a one-card cell in a two-card container gets
 `dio`'s pinned memory on its own card. `CONFIGS`, a list of `NCMOE[:CACHE]` entries, is the
 short form. `UNIT` points the sweep, `thermal-guard.sh` and `capture-env.sh` at the
-model's unit; [GLM-5.3-Flash](../glm53-flash/README.md#test-setup) uses
+model's unit; the [GLM-5.3-Flash](../glm53-flash/README.md#test-setup) sweeps used
 `UNIT=llamacpp-glm53f N_BLOCKS=46`. `PROBE_CHAT=true` sends both probes' prompts through
 `/v1/chat/completions` instead of `/completion`, with the same text and sampling; results
 compare only with other sweeps in the same mode.
@@ -319,8 +282,7 @@ so decode; prefill keeps the CPU path. Upstream measured 1.57–2.20× decode on
 Qwen3.8-Flash-Next Q4_0 with CUDA, the largest gain with every expert on the CPU
 and an 18.6 GB cache. On one V620 it runs, but every cache configuration measured
 decoded slower than `-ncmoe 34` without one, at medians of 4.2–7.4 against 13.2 t/s
-([utilization record](runs/2026-10-08-utilization.md)). The serve script passes
-`MODEL_MOE_CACHE_MIB`; the shipped configs leave it empty.
+([utilization record](runs/2026-10-08-utilization.md)).
 
 `placement-sweep.sh` measures it through `CONFIGS`, a list of `NCMOE[:CACHE]`
 entries; the [utilization record](runs/2026-10-08-utilization.md) holds the run.
@@ -392,15 +354,14 @@ CT 120 holding both cards with two slots, against the fastest no-head configurat
     10.7–11.1 t/s at 12 of 32, 15.0 at 18 ([short-reply
     record](runs/2026-10-10-short-reply-decode.md)).
 
-`qwen38fn-download.sh` fetches the self-contained Q8_0 and Q4_K_M heads, re-exported
-upstream on 2026-10-05, and the 2026-09-01 `shared-Q4_K_M` head. That re-export changed
-only the self-contained heads; the UD-Q4_K_XL shards are unchanged. CT 123's llama.cpp
+Upstream re-exported the self-contained heads on 2026-10-05; the UD-Q4_K_XL shards are
+unchanged. CT 123's llama.cpp
 configuration ran the Q4_K_M head at n-max 3 with `dio` at `-ncmoe 37` from 2026-10-10.
 
 ## Local validation
 
 ```bash
-shellcheck -S warning ./*.sh ./llamacpp-serve-qwen38fn ./llamacpp-qwen38fn-reload
+shellcheck -S warning ./*.sh
 python3 -m py_compile ./*.py
 python3 test_probes.py
 ```

@@ -8,7 +8,7 @@
 # that only the card holder starts at boot, that the watchdog map names the holder on each
 # card it holds and nothing on an idle GPU 1, that `take 125` on the live two-card setup
 # changes nothing, and that nothing acts on CT 120 or CT 123, which were removed on
-# 2026-12-07 and 2026-12-03. Same approach as ../glm53-flash/ct123-test-host-test.sh.
+# 2026-12-07 and 2026-12-03.
 set -uo pipefail
 
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/ds41-host.sh"

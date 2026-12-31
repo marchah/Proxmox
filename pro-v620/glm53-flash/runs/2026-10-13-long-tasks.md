@@ -919,8 +919,8 @@ host: `/root/glm53-flash/sweep-106-cpu-20261015T141427Z/`, `residency-106-cpu.js
   CPU set 0–47.
 
 **Stage 5's env files:**
-- [`glm53f-long.env`](../glm53f-long.env) is that configuration.
-- [`glm53f-bench-b11583.env`](../glm53f-bench-b11583.env) is the control: the bench's
+- [`glm53f-long.env`](https://github.com/marchah/Proxmox/blob/65b5e78/pro-v620/glm53-flash/glm53f-long.env) is that configuration.
+- [`glm53f-bench-b11583.env`](https://github.com/marchah/Proxmox/blob/65b5e78/pro-v620/glm53-flash/glm53f-bench-b11583.env) is the control: the bench's
   configuration with only the build changed.
 - Both run on CPU set 0–47. Each is installed with `install.sh` before its run.
 - `make bench GPU=2 MODEL=glm53f SUITE=workloads` runs from the Mac, with CT 200 running

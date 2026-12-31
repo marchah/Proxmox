@@ -5,9 +5,8 @@
 #   VMID=<ct> ./qwen38-flash-next/thermal-guard.sh        # another shell
 #   VMID=<ct> ./card-ab.sh
 #
-# VMID is required: a container that holds both cards. The 2026-10-08 record ran in CT 120,
-# which ./qwen38-flash-next/ct120-cutover.sh gave both cards; CT 120 was removed on
-# 2026-12-07, and the cutover is retired.
+# VMID is required: a container that holds both cards (ds41/ds41-host.sh take) and has a Vulkan
+# build of llama.cpp, as CT 130 does. Set LLAMACPP_DIR to that build and MODEL to a model there.
 #
 # Rounds alternate which card runs first, so thermal drift cannot favour one. While each
 # bench runs, both cards' clock, power, junction temperature and VRAM are sampled every
@@ -49,17 +48,28 @@ if [ -z "$HARNESS_COMMIT" ]; then
 fi
 
 [ "$(pct status "$VMID" 2>/dev/null)" = "status: running" ] || die "CT ${VMID} is not running"
-mapfile -t CARDS < <(pct config "$VMID" | grep -oE 'pci-0000:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9]' \
-                     | sed 's/^pci-//' | sort -u)
+# A container's cards: an address in a by-path mount, or a render node as ds41-host.sh passes it.
+ct_cards() {
+  local conf node
+  conf="$(pct config "$1")" || return 1
+  {
+    grep -oE 'pci-0000:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9]' <<<"$conf" | sed 's/^pci-//' || true
+    for node in $(grep -oE '/dev/dri/renderD[0-9]+' <<<"$conf"); do
+      basename "$(readlink -e "/sys/class/drm/${node##*/}/device" || echo "$node")"
+    done
+  } | sort -u
+}
+mapfile -t CARDS < <(ct_cards "$VMID")
 [ "${#CARDS[@]}" -eq 2 ] || die "CT ${VMID} must hold both cards (has ${#CARDS[@]})"
 pct exec "$VMID" -- test -f "$MODEL" || die "${MODEL} not found in CT ${VMID}"
 pct exec "$VMID" -- test -x "${LLAMACPP_DIR}/llama-bench" || die "no llama-bench in ${LLAMACPP_DIR}"
 mkdir -p "$OUT_DIR"
 
 # llama-bench needs the cards to itself. Stop the container's servers and start again on
-# exit only those that were running.
+# exit only those that were running. These are the units of the containers with a Vulkan build:
+# CT 130, and a rebuilt CT 120.
 was_active=()
-for unit in llamacpp llamacpp-qwen38fn; do
+for unit in qwen4@split qwen4@tensor qwen4@gpu1 qwen4@gpu2 llamacpp; do
   if pct exec "$VMID" -- systemctl is-active --quiet "$unit"; then
     was_active+=("$unit")
     pct exec "$VMID" -- systemctl stop "$unit"

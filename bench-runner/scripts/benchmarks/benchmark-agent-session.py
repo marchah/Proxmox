@@ -11,7 +11,7 @@ in a slot or in llama-server's host-memory prompt cache.
 
   hermes  the shape of CT 120's Hermes traffic since 2026-09-22: a ~9k-token cold start, then
           tool results of ~100 to ~4,000 tokens and replies capped at 20 to 750 tokens, to 64k.
-  coding  a coding agent, as in pro-v620/rocm-ab/agent-sim.py: ~4.7k-token file reads with
+  coding  a coding agent, as in pro-v620/rocm-ab's phase 5: ~4.7k-token file reads with
           short answers and a code-writing request every third turn, to 124k.
 
 SESSIONS > 1 runs that many sessions at once, each starting at a different part of the corpus,

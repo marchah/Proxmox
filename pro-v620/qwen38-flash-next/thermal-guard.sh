@@ -14,11 +14,24 @@ LOG="${LOG:-/root/qwen38-flash-next/guard.log}"
 PATTERNS="${PATTERNS:-llama-bench llama-server}"
 # VMID=<ct> guards only that container's cards and acts only inside it, so a sweep in
 # one container cannot take down another's production server. Unset, it watches both
-# cards (or CARDS) and acts in whichever running container owns the hot card, or on the host.
-# The undervolt, spec-ab and rocm-ab harnesses run it that way, the last inside a VM.
+# cards (or CARDS) and acts in the running container that mounts the hot card by its by-path
+# name, else on the host, where it reaches the processes of every container. The undervolt
+# harnesses and ../qwen4/agent-serving-test.sh run it that way.
 VMID="${VMID:-}"
+# A container's cards: an address in a by-path mount, or a render node as ds41-host.sh passes it.
+# A node without a PCI device keeps its own name, which the hwmon check below refuses.
+ct_cards() {
+  local conf node
+  conf="$(pct config "$1")" || return 1
+  {
+    grep -oE 'pci-0000:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9]' <<<"$conf" | sed 's/^pci-//' || true
+    for node in $(grep -oE '/dev/dri/renderD[0-9]+' <<<"$conf"); do
+      basename "$(readlink -e "/sys/class/drm/${node##*/}/device" || echo "$node")"
+    done
+  } | sort -u
+}
 if [ -n "$VMID" ]; then
-  CARDS="$(pct config "$VMID" | { grep -oE 'pci-0000:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9]' || true; } | sed 's/^pci-//' | sort -u | paste -sd' ' -)"
+  CARDS="$(ct_cards "$VMID" | paste -sd' ' -)"
   [ -n "$CARDS" ] || { echo "FATAL: CT ${VMID} has no passed-through card" >&2; exit 1; }
 fi
 CARDS="${CARDS:-0000:03:00.0 0000:83:00.0}"

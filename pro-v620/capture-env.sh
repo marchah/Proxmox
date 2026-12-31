@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Print, as JSON, the software and hardware a model-server guest (llama.cpp, Strata or Maya) runs on.
+# Print, as JSON, the software and hardware a llama.cpp model-server guest runs on.
 # Runs on the Proxmox HOST as root and changes nothing. Test records paste its output
 # (see TEST-RECORDS.md); placement-sweep.sh and `make bench` save it with every run.
 #
@@ -38,9 +38,10 @@ if [ -z "$UNIT" ]; then
     if guest "systemctl is-active --quiet $u" 2>/dev/null; then UNIT="$u"; break; fi
   done
 fi
-# Each llama.cpp, Strata and Maya unit's launcher sources /etc/<unit>.env.
+# A llamacpp unit's launcher sources /etc/<unit>.env. nemochonk-llama has no env file: its
+# flags are in the unit, so the command line below records them.
 case "$UNIT" in
-  llamacpp | llamacpp-* | strata-* | maya-*) ENVFILE="/etc/${UNIT}.env" ;;
+  llamacpp | llamacpp-*)            ENVFILE="/etc/${UNIT}.env" ;;
   # CT 130 (../qwen4/): one env file per server; the model is in common.env.
   qwen4@*)                          ENVFILE="/etc/qwen4/${UNIT#qwen4@}.env" ;;
   *)                                ENVFILE="" ;;
@@ -84,11 +85,8 @@ if out["env_file"] and os.path.exists(out["env_file"]):
 out["env"] = env
 out["unit_active"] = sh("systemctl is-active %s" % out["unit"]) if out["unit"] else None
 
-strata = (out["unit"] or "").startswith("strata-")
-# The Maya engine is a Strata-derived binary, also named strata.
-maya = (out["unit"] or "").startswith("maya-")
 argv = []
-pid = sh("pgrep -o -x strata" if strata or maya else "pgrep -o -x llama-server")
+pid = sh("pgrep -o -x llama-server")
 if pid.isdigit():
     try:
         argv = [a.decode() for a in open("/proc/%s/cmdline" % pid, "rb").read().split(b"\0") if a]
@@ -96,73 +94,18 @@ if pid.isdigit():
         argv = []  # it exited between pgrep and here
 out["server_cmdline"] = " ".join(shlex.quote(a) for a in argv) or None
 
-def cmdline_of(pid):
-    try:
-        return " ".join(shlex.quote(a.decode()) for a in open("/proc/%s/cmdline" % pid, "rb").read().split(b"\0") if a)
-    except (OSError, ValueError):
-        return None
-
-if strata:
-    # The engine (`strata --serve`, its argv above) runs under Strata's Python server.
-    home = env.get("STRATA_HOME", "")
-    rocm = env.get("ROCM_ROOT", "")
-    spid = sh("pgrep -of 'serve.server --engine strata'")
-    cfg_path = "/var/lib/%s/config.json" % out["unit"]
-    out["strata"] = {
-        "release": env.get("STRATA_RELEASE"),
-        "built_commit": (open(home + "/build-hip/BUILT_COMMIT").read().strip()
-                         if os.path.exists(home + "/build-hip/BUILT_COMMIT") else None),
-        "source_head": sh("git -C %s rev-parse HEAD 2>/dev/null" % shlex.quote(home)) or None,
-        "ggml_head": sh("git -C %s/third_party/llama.cpp rev-parse HEAD 2>/dev/null" % shlex.quote(home)) or None,
-        "strata_sha256": sh("sha256sum %s/build-hip/strata | cut -c1-64" % shlex.quote(home)) or None,
-        "server_cmdline": cmdline_of(spid),
-        "config": json.load(open(cfg_path)) if os.path.exists(cfg_path) else None,
-        "devices": sh("LD_LIBRARY_PATH=%s/lib %s/build-hip/strata-device --list-devices 2>&1"
-                      % (shlex.quote(rocm), shlex.quote(home))),
-        "rocm_package": sh("dpkg-query -W -f='${Package}=${Version}' %s 2>/dev/null"
-                           % shlex.quote(env.get("ROCM_PACKAGE", "amdrocm-runtime10.0"))) or None,
-        "hip_runtime": sh("readlink -f %s/lib/libamdhip64.so 2>/dev/null" % shlex.quote(rocm)) or None,
-        # Engine switches reach the engine through the server's environment.
-        "engine_env": {k: v for k, v in env.items() if k.startswith("STRATA_") and k not in
-                       ("STRATA_RELEASE", "STRATA_COMMIT", "STRATA_GGML_COMMIT", "STRATA_HOME",
-                        "STRATA_GGML_DIR", "STRATA_VENV")},
-    }
-elif maya:
-    # The engine runs under the Maya Python server (serve/server.py), which reads the config.
-    home = env.get("MAYA_HOME", "")
-    rocm = env.get("ROCM_ROOT", "")
-    spid = sh("pgrep -of 'serve/server.py --engine strata'")
-    cfg_path = "/var/lib/%s/config.json" % out["unit"]
-    out["maya"] = {
-        "release": env.get("MAYA_RELEASE"),
-        "built_commit": (open(home + "/build/BUILT_COMMIT").read().strip()
-                         if os.path.exists(home + "/build/BUILT_COMMIT") else None),
-        "source_head": sh("git -C %s rev-parse HEAD 2>/dev/null" % shlex.quote(home)) or None,
-        "ggml_head": sh("git -C %s/third_party/llama.cpp rev-parse HEAD 2>/dev/null" % shlex.quote(home)) or None,
-        "strata_sha256": sh("sha256sum %s/build/strata | cut -c1-64" % shlex.quote(home)) or None,
-        "server_cmdline": cmdline_of(spid),
-        "config": json.load(open(cfg_path)) if os.path.exists(cfg_path) else None,
-        # The Maya strata-device prints HIP device 0 only.
-        "devices": sh("LD_LIBRARY_PATH=%s/lib %s/build/strata-device 2>&1 | head -6"
-                      % (shlex.quote(rocm), shlex.quote(home))),
-        "rocm_package": sh("dpkg-query -W -f='${Package}=${Version}' %s 2>/dev/null"
-                           % shlex.quote(env.get("ROCM_PACKAGE", "amdrocm-runtime10.0"))) or None,
-        "hip_runtime": sh("readlink -f %s/lib/libamdhip64.so 2>/dev/null" % shlex.quote(rocm)) or None,
-        "engine_env": {k: v for k, v in env.items() if k.startswith("STRATA_")},
-    }
-else:
-    bindir = os.path.dirname(argv[0]) if argv else os.path.realpath(env.get("LLAMACPP_DIR", "/opt/llamacpp/current"))
-    bindir = os.path.realpath(bindir)
-    server = os.path.join(bindir, "llama-server")
-    ver = sh("LD_LIBRARY_PATH=%s %s --version 2>&1" % (shlex.quote(bindir), shlex.quote(server)))
-    out["llamacpp"] = {
-        "dir": bindir,
-        "version": next((l for l in ver.splitlines() if l.startswith("version")), None),
-        "built_with": next((l for l in ver.splitlines() if l.startswith("built with")), None),
-        "llama_server_sha256": sh("sha256sum %s | cut -c1-64" % shlex.quote(server)) or None,
-        "devices": sh("LD_LIBRARY_PATH=%s %s --list-devices 2>&1 | grep -E '^ +[A-Za-z]+[0-9]+:'"
-                      % (shlex.quote(bindir), shlex.quote(server))),
-    }
+bindir = os.path.dirname(argv[0]) if argv else os.path.realpath(env.get("LLAMACPP_DIR", "/opt/llamacpp/current"))
+bindir = os.path.realpath(bindir)
+server = os.path.join(bindir, "llama-server")
+ver = sh("LD_LIBRARY_PATH=%s %s --version 2>&1" % (shlex.quote(bindir), shlex.quote(server)))
+out["llamacpp"] = {
+    "dir": bindir,
+    "version": next((l for l in ver.splitlines() if l.startswith("version")), None),
+    "built_with": next((l for l in ver.splitlines() if l.startswith("built with")), None),
+    "llama_server_sha256": sh("sha256sum %s | cut -c1-64" % shlex.quote(server)) or None,
+    "devices": sh("LD_LIBRARY_PATH=%s %s --list-devices 2>&1 | grep -E '^ +[A-Za-z]+[0-9]+:'"
+                  % (shlex.quote(bindir), shlex.quote(server))),
+}
 out["os"] = sh(". /etc/os-release && echo \"$PRETTY_NAME\"")
 out["guest_kernel"] = sh("uname -r")
 out["mesa"] = sh("dpkg-query -W -f='${Version}' mesa-vulkan-drivers 2>/dev/null") or None
@@ -175,16 +118,8 @@ def opt(*names):
         if a in names and i + 1 < len(argv):
             return argv[i + 1]
     return None
-if strata:
-    # The GGUF shards Strata reads its experts from; the pack and MTP layer are rebuilt from them.
-    paths = [opt("--native") or env.get("MODEL_GGUF")]
-elif maya:
-    # Maya reads the GGUF shards in the parent folder of its pack (for UD-Q4_K_XL, symlinks to the llama.cpp ones).
-    pack = opt("--glm-pack") or env.get("MODEL_PACK") or ""
-    paths = sorted(glob.glob(os.path.join(os.path.dirname(pack.rstrip("/")), "*-00001-of-*.gguf")))[:1]
-else:
-    paths = [opt("-m", "--model") or env.get("MODEL_PATH"), opt("--mmproj") or env.get("MODEL_MMPROJ"),
-             opt("-md", "--model-draft")]
+paths = [opt("-m", "--model") or env.get("MODEL_PATH"), opt("--mmproj") or env.get("MODEL_MMPROJ"),
+         opt("-md", "--model-draft")]
 files = []
 for p in [p for p in paths if p]:
     m = re.match(r"(.*-)0*1-of-(0*\d+)\.gguf$", p)
