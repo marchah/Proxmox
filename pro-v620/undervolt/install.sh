@@ -40,8 +40,7 @@ require_root() { [ "$(id -u)" -eq 0 ] || die "must run as root (on the Proxmox h
 # True if amdgpu currently exposes the OverDrive node (i.e. OverDrive is active).
 overdrive_active() { compgen -G '/sys/class/drm/card*/device/pp_od_clk_voltage' >/dev/null 2>&1; }
 
-# Persist OverDrive enablement the repo-consistent way (modprobe.d, like
-# fan-control's nct6687.conf) rather than a hand-edited kernel cmdline.
+# Persist OverDrive enablement in modprobe.d rather than a hand-edited kernel cmdline.
 enable_overdrive_persistently() {
   local want="options amdgpu ppfeaturemask=${PPFEATUREMASK}"
   if [ -f "$MODPROBE_PATH" ] && grep -qxF "$want" "$MODPROBE_PATH"; then

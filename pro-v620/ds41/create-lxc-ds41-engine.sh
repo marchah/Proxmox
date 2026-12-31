@@ -28,7 +28,7 @@ ROOT_STORAGE="${ROOT_STORAGE:-local-lvm}"
 ROOT_SIZE_GB="${ROOT_SIZE_GB:-100}"
 # Cores 8-31 with their SMT siblings 40-63, shared by the DeepSeek containers (CT 125-128):
 # ds41-host.sh lets one of them hold the cards and run. Strata's engine pins one thread per physical core. Other
-# guests, such as CT 121, keep cores 0-7: Proxmox's balancer moves `cores` guests off the CPUs of a
+# guests, such as CT 200, keep cores 0-7: Proxmox's balancer moves `cores` guests off the CPUs of a
 # running container with its own cpuset.
 CPUSET="${CPUSET:-8-31,40-63}"
 CORES="${CORES:-48}"

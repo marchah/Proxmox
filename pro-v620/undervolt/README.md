@@ -90,13 +90,13 @@ Qwen3.6-35B-A3B, tg1024 at depth 8192, two interleaved rounds, medians.
 
 ```bash
 # Host, root. Stop the card's model service first; both leave the card at 0 mV.
-./ppl-determinism.sh 123 0000:83:00.0 8 -50        # retired with CT 123 (removed 2026-12-03)
-./ppl-determinism.sh 120 0000:03:00.0 5 -50        # defaults match CT 120 (removed 2026-12-07)
-./decode-power.sh 123 0000:83:00.0 2 0 -50 -100    # retired with CT 123: power below the cap, offsets interleaved
+# <ct> is a container with llama.cpp that holds the card; the defaults match CT 120 (removed).
+./ppl-determinism.sh <ct> 0000:83:00.0 8 -50
+./decode-power.sh <ct> 0000:83:00.0 2 0 -50 -100   # power below the cap, offsets interleaved
 ```
 
-**Deeper-undervolt sweep (2026-07-09, on the second V620 — see the
-`second-v620-validated` note):** offsets below −100 mV were tested and **rejected**:
+**Deeper-undervolt sweep (2026-07-09, on the second V620):** offsets below −100 mV were
+tested and **rejected**:
 
 | Offset | Single-stream | Under concurrent load | Result |
 | --- | --- | --- | --- |
@@ -176,9 +176,9 @@ reboot                                            # OverDrive off after reboot
 
 ## Notes
 
-- Independent of [`../fan-control/`](../fan-control/) (which drives the blower off
-  GPU temperature); they cooperate — a cooler card simply lets the fan curve sit
-  lower.
+- Independent of [`../gpu-blower-control/`](../gpu-blower-control/README.md) (which drives
+  the blowers off GPU temperature); they cooperate — a cooler card simply lets the fan
+  curve sit lower.
 - The offset is applied live and does **not** require the GPU to be idle or the
   model unloaded.
 - **VFIO passthrough resets the offset.** Unbinding/rebinding `amdgpu` (e.g. the
@@ -187,6 +187,4 @@ reboot                                            # OverDrive off after reboot
   reading "active" — so it will **not** re-apply. Stop `gpu-undervolt` before
   rebinding to `vfio-pci`, and `systemctl restart gpu-undervolt` (then re-check
   `pp_od_clk_voltage`) once `amdgpu` is back.
-- Vulkan remains the inference runtime (see the main
-  [`../README.md`](../README.md#backend-and-power)); the undervolt is
-  orthogonal to the engine.
+- The offset applies to the card, whatever the engine or backend.

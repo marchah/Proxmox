@@ -8,37 +8,31 @@ Use component READMEs for deployment commands, defaults, and measurements.
 
 - [README.md](README.md): the hardware, what each GPU serves with headline measurements,
   the component guides, guest inventory and VMID allocation.
-- [pro-v620/](pro-v620/README.md): GPU passthrough, and CT 120's Qwen3.6 serving, removed on
-  2026-12-07: its settings and measurements, the provisioner and the backup to rebuild it.
-- [qwen38-flash-next/](pro-v620/qwen38-flash-next/README.md): Qwen3.8-Flash-Next, retired
-  with CT 123 on 2026-12-03. Its placement measurements and test records, and the placement
-  sweep, thermal guard and VRAM residency tools.
+- [pro-v620/](pro-v620/README.md): GPU passthrough and backends, and CT 120's Qwen3.6 serving
+  (removed): its settings, measurements and provisioner.
+- [qwen38-flash-next/](pro-v620/qwen38-flash-next/README.md): the placement sweep, thermal
+  guard and VRAM residency tools, and Qwen3.8-Flash-Next's measurements and test records
+  (retired with CT 123).
 - [host-memory/](pro-v620/host-memory/README.md): the host's memory bandwidth (STREAM,
   read-only), the BIOS settings measured against it, and the DIMM thermal throttle.
-- [strata/](pro-v620/strata/README.md): the Strata engine (HIP, ROCm 10.0) for Flash-Next in
-  CT 123, retired on 2026-12-03; its test records and sweep tools.
-- [glm53-flash/](pro-v620/glm53-flash/README.md): GLM-5.3-Flash model notes and test
-  records; not deployed.
-- [maya/](pro-v620/maya/README.md): Project Maya (HIP) for GLM-5.3-Flash, tested in CT 123
-  before its removal; kept for its test records.
-- [mimo-v26-pro/](pro-v620/mimo-v26-pro/README.md): MiMo-V2.6-Pro-RL model notes, RAM fit
-  and test records; not deployed.
+- [strata/](pro-v620/strata/README.md), [maya/](pro-v620/maya/README.md),
+  [glm53-flash/](pro-v620/glm53-flash/README.md) and
+  [mimo-v26-pro/](pro-v620/mimo-v26-pro/README.md): engines and models tested in CT 123, not
+  deployed; notes and test records.
 - [ds41/](pro-v620/ds41/README.md): CT 125-128. CT 125 serves NemoChonk-Nano-95B-A7B on
-  llama.cpp (`nemochonk-llama.service`) on both GPUs since 2026-12-21 and frees them after 30
-  minutes without a request (the next request loads the model). DeepSeek-V4.1-Flash on
-  Strata's engine (`strata-deepseek.service`) is installed there but disabled; the other
-  containers run it on llama.cpp and Project Maya. `ds41-host.sh take 125` gives CT 125
-  both cards, `take 126` (llama.cpp) and `take 128` (Maya) give that container both cards for
-  an A/B run, and `take 127` gives CT 127 GPU 2 alone. CT 126 and CT 127 were destroyed on
-  2026-12-08; CT 126 was created again on 2026-12-14 for llama.cpp on both cards.
+  llama.cpp (`nemochonk-llama.service`) on both GPUs and frees them after 30 minutes without a
+  request (the next request loads the model). DeepSeek-V4.1-Flash on Strata's engine
+  (`strata-deepseek.service`) is installed there but disabled. CT 126 (llama.cpp) and CT 128
+  (Project Maya) are its comparison engines, stopped outside A/B runs; CT 127 is destroyed.
+  `ds41-host.sh take <ct>` moves the cards.
 - [qwen4/](pro-v620/qwen4/README.md): CT 130, Qwen4-35B-A3B (Unsloth UD-Q4_K_XL, vision on)
-  on llama.cpp's Vulkan build for coding agents. It held both cards for its test from
-  2026-12-09 to 2026-12-12 and is stopped; `ds41-host.sh take 130` gives it both cards and
-  stops CT 125. `qwen4-layout` picks one server across both cards or one per card.
+  on llama.cpp's Vulkan build for coding agents; stopped. `qwen4-layout` picks one server
+  across both cards or one per card.
 - [bench-runner/](bench-runner/README.md) and [ansible/](ansible/README.md): endpoint
   benchmarks, telemetry and reports.
 - [docker-host/](docker-host/README.md): provisioner for a Debian VM with Docker, Compose and Portainer.
 - [host-notifications/](host-notifications/README.md): Proxmox notifications to Slack.
+- [b550-platform.md](b550-platform.md): what the earlier B550 host and the RX 6700 XT measured.
 
 ## Editing conventions
 
@@ -77,8 +71,11 @@ The ROMED8-2T has two V620s on CPU-direct Gen4 x16 slots:
 
 | PCI address | Workload | Blower |
 | --- | --- | --- |
-| `0000:03:00.0` | CT 125 `nemochonk-llama`, with GPU 2; CT 126 or CT 128 for A/B runs, after `ds41-host.sh take 126` or `take 128`; CT 130 `qwen4`, with GPU 2, after `take 130`; idle during an A/B run on CT 127 | FAN5 |
-| `0000:83:00.0` | CT 125 `nemochonk-llama`, with GPU 1; CT 126, CT 127 or CT 128 for A/B runs, after `ds41-host.sh take 126`, `take 127` or `take 128`; CT 130 `qwen4`, with GPU 1, after `take 130` | FAN4 |
+| `0000:03:00.0` (GPU 1) | CT 125 `nemochonk-llama`, with GPU 2 | FAN5 |
+| `0000:83:00.0` (GPU 2) | CT 125 `nemochonk-llama`, with GPU 1 | FAN4 |
+
+`ds41-host.sh take 126`, `take 128` or `take 130` gives that container both cards instead;
+`take 127` gives a rebuilt CT 127 GPU 2 alone and leaves GPU 1 idle. `take 125` undoes each.
 
 - The two cards are not interchangeable for measurements: compare a result only with
   others taken on the same card.
@@ -91,11 +88,10 @@ The ROMED8-2T has two V620s on CPU-direct Gen4 x16 slots:
   as a rebuilt CT 120. In CT 130 `Vulkan0` is GPU 1 (`0000:03:00.0`). CT 120's startup
   guard catches CPU fallback, but not GTT spill. Read free VRAM and GTT together after a
   real request.
-- No two containers may own the same card. `ds41/ds41-host.sh` gives CT 125, CT 126, CT 128 or CT 130
-  both cards, or CT 127 GPU 2 alone with GPU 1's DRM nodes denied, releases the others, and
-  changes passthrough, `onboot` and the watchdog service map together. It refuses while a
-  rebuilt CT 120 holds a card it would hand over. `ct120-cutover.sh`, `strata/use-engine.sh`
-  and `glm53-flash/ct123-test-host.sh` moved cards to and from CT 123 and are retired with it.
+- No two containers may own the same card. `ds41/ds41-host.sh` gives CT 125, CT 126, CT
+  128 or CT 130 both cards, or CT 127 GPU 2 alone with GPU 1's DRM nodes denied,
+  releases the others, and changes passthrough, `onboot` and the watchdog service map
+  together. It refuses while a rebuilt CT 120 holds a card it would hand over.
 - A rebuilt CT 120 (`pro-v620/README.md`) runs llama-server with `--reasoning off
   --reasoning-format auto`. The first disables thinking; the second removes empty think
   tags from response content. Revalidate response content and tool calls when changing
@@ -120,13 +116,11 @@ The ROMED8-2T has two V620s on CPU-direct Gen4 x16 slots:
 - [gpu-thermal-watchdog/](pro-v620/gpu-thermal-watchdog/README.md) stops the mapped
   service at 102 °C junction / 101 °C memory and leaves it stopped. A trip warrants
   checking cooling before restarting. Keep its map aligned with the owning units: both
-  cards to `<ct>:@container` for whichever of CT 125, CT 128 or CT 130 holds them
-  (`125:@container` while CT 125 does). During
-  a one-card A/B run GPU 1 is idle with no map entry, so an over-temp GPU 1 stops every mapped
-  workload.
-- The watchdog cannot stop a manually launched benchmark. Use an independent
-  thermal guard. The B550 harness in `gpu-ab-bench/` and `fan-control/` target the
-  retired board; use the ROMED8-2T guard in `qwen38-flash-next/` for current sweeps.
+  cards to `<ct>:@container` for whichever of CT 125, CT 126, CT 128 or CT 130 holds
+  them. During a one-card run on CT 127, GPU 1 is idle with no map entry, so an
+  over-temp GPU 1 stops every mapped workload.
+- The watchdog cannot stop a manually launched benchmark. Run
+  `qwen38-flash-next/thermal-guard.sh` beside it.
 
 ## Benchmark conventions
 

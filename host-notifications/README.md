@@ -1,7 +1,6 @@
 # host-notifications — make Proxmox notifications loud
 
-Host-side only (runs on the Proxmox host, not in a guest), same idempotent-`install.sh` spirit as
-`host-net/` and `pro-v620/`.
+Host-side only (runs on the Proxmox host, not in a guest), with an idempotent `install.sh`.
 
 ## Why
 

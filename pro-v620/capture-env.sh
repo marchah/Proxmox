@@ -5,8 +5,6 @@
 #
 #   ./capture-env.sh <ct>                        # the container's active unit, from the list below
 #   ./capture-env.sh <ct> llamacpp               # name the unit
-#   ./capture-env.sh <ct> strata-qwen38fn        # Strata (../strata/)
-#   ./capture-env.sh <ct> maya-glm53f            # Project Maya (../maya/)
 #   GUEST_SSH=root@rocm-vm ./capture-env.sh 310  # a VM: guest commands go over ssh
 #   HASH_MODELS=true ./capture-env.sh <ct>       # also sha256 each model file (minutes)
 #
@@ -36,8 +34,7 @@ else
 fi
 
 if [ -z "$UNIT" ]; then
-  for u in llamacpp-qwen38fn strata-qwen38fn llamacpp-glm53f maya-glm53f llamacpp-mimo llamacpp llama-swap \
-           qwen4@split qwen4@tensor qwen4@gpu1 qwen4@gpu2; do
+  for u in nemochonk-llama qwen4@split qwen4@tensor qwen4@gpu1 qwen4@gpu2 llamacpp; do
     if guest "systemctl is-active --quiet $u" 2>/dev/null; then UNIT="$u"; break; fi
   done
 fi

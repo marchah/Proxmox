@@ -351,9 +351,9 @@ if [[ "${RUN_LLAMA_BENCHY:-false}" == "true" ]]; then
         llama_benchy_args+=(--skip-coherence)
       fi
       # Accurate token accounting needs a real tokenizer. llama-benchy otherwise
-      # defaults to the served model id (here the alias "qwen3.5-9b", not a HF
-      # repo) and falls back to a gpt2 approximation. Point LLAMA_BENCHY_TOKENIZER
-      # at the model's HF repo (e.g. unsloth/Qwen3.5-9B-GGUF) for exact counts.
+      # defaults to the served model id (an alias, not a HF repo) and falls back to a
+      # gpt2 approximation, which read about 10% high on Qwen3.5-9B. Point
+      # LLAMA_BENCHY_TOKENIZER at a HF repo with the model's tokenizer for exact counts.
       if [[ -n "${LLAMA_BENCHY_TOKENIZER:-}" ]]; then
         llama_benchy_args+=(--tokenizer "${LLAMA_BENCHY_TOKENIZER}")
       fi

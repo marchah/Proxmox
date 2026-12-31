@@ -45,8 +45,7 @@
         agent_depth: 0
     # Selections that no longer have a llama.cpp target, and why. GPU 1's was CT 120
     # (Qwen3.6-35B-A3B), GPU 2's CT 123 (Qwen3.8-Flash-Next). CT 125 now serves
-    # DeepSeek-V4.1-Flash on Strata's engine on both cards, whose results would not compare
-    # with this batch's.
+    # NemoChonk-Nano-95B-A7B on both cards, from a unit this playbook does not drive.
     retired_gpus:
       "1": >-
         GPU 1 has no benchmark target since CT 120 was removed on 2026-12-07. Rebuild it with
@@ -76,8 +75,7 @@
     restore_parallel: "{{ gpu_config.restore_parallel }}"
     agent_depth: "{{ gpu_config.agent_depth }}"
     reload_model: true
-    # The inference engine. llamacpp is the only one; the prior RX 6700 XT's lmstudio
-    # path was removed when that card was decommissioned.
+    # The inference engine. llamacpp is the only one.
     runtime: llamacpp
     runtimes:
       llamacpp:

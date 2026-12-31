@@ -1,9 +1,9 @@
 # One benchmark item: reload the model, then run it with target-side telemetry.
 #
-# Reloading per item is deliberate: a cold prefill above ~7k tokens corrupts the
-# model on this GPU (see rx-6700-xt/README.md "Correctness cliff"), and the
-# corruption is sticky until reload. Without a per-item reload, the long
-# input-length sweep poisons every later benchmark (e.g. the soak) with garbage.
+# Reloading per item is deliberate: a server whose state is corrupted returns garbage until
+# it is reloaded, as LM Studio did after a long cold prompt (b550-platform.md). Without a
+# reload per item, the long input-length sweep could poison every later benchmark (e.g. the
+# soak).
 # `item_cmd` is the benchmark command and `slot_parallel` the slot count to reload
 # with, both resolved from the loop item in benchmark.yml.
 - name: "Reload model ({{ slot_parallel }} slots) before: {{ item_cmd }}"

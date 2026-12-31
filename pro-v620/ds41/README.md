@@ -1,19 +1,17 @@
 # DeepSeek-V4.1-Flash and NemoChonk containers (CT 125-128)
 
 Four unprivileged LXCs, created for DeepSeek-V4.1-Flash engines on the V620s. One of them holds
-the cards at a time. CT 125 serves [NemoChonk-Nano-95B-A7B](#serving-nemochonk-ct-125) on
-llama.cpp since 2026-12-21. It served DeepSeek-V4.1-Flash from 2026-10-31 until then, and that
-service is kept, disabled. It has held both cards, GPU 2 (`0000:83:00.0`) and GPU 1
-(`0000:03:00.0`), since 2026-12-07, apart from 2026-12-09 to
-2026-12-12, when CT 130 ([../qwen4/](../qwen4/README.md)) held them. CT 126 and CT 128 take both
-cards, and CT 127 GPU 2 alone, only for A/B runs; they are stopped otherwise. CT 125's DeepSeek engine is upstream
-[Strata](https://github.com/Niko1221/Strata)'s `strata-dsv41` with the gfx1030 patches of the
-private fork [marchah/strata-v620](https://github.com/marchah/strata-v620). Upstream removed the
-DeepSeek engine in 0.2.14 (2026-11-11), so the fork stays on `9b7a1d84f`, the last upstream commit
-that has it, and upstream releases no longer apply to it. That repository
-holds the builds, the serving settings, the measurements and the host scripts for runs:
-`docs/V620-BASELINE.md` and `tools/v620/`. This directory creates the containers and moves
-the cards between them.
+the cards at a time. CT 125 holds both, GPU 2 (`0000:83:00.0`) and GPU 1 (`0000:03:00.0`), and
+serves [NemoChonk-Nano-95B-A7B](#serving-nemochonk-ct-125) on llama.cpp since 2026-12-21. It
+served DeepSeek-V4.1-Flash from 2026-10-31 until then, and that service is kept, disabled. CT
+126 and CT 128 take both cards, and CT 127 GPU 2 alone, only for A/B runs; they are stopped
+otherwise. CT 125's DeepSeek engine is upstream [Strata](https://github.com/Niko1221/Strata)'s
+`strata-dsv41` with the gfx1030 patches of the private fork
+[marchah/strata-v620](https://github.com/marchah/strata-v620). Upstream removed the DeepSeek
+engine in 0.2.14 (2026-11-11), so the fork stays on `9b7a1d84f`, the last upstream commit that
+has it, and upstream releases no longer apply to it. That repository holds the builds, the
+serving settings, the measurements and the host scripts for runs: `docs/V620-BASELINE.md` and
+`tools/v620/`. This directory creates the containers and moves the cards between them.
 
 CT 125 and CT 126 were created on 2026-10-27 to compare upstream Strata's engine with
 llama.cpp on the same file (strata-ds41 #211). The strata-ds41 fork and its development
@@ -53,7 +51,7 @@ VMID=128 ./install-maya.sh           # CT 128: the same, Maya v1.2.5 on both car
 | Template | The newest build of Ubuntu 24.04's standard template (`UBUNTU_RELEASE`) |
 | ROCm | The newest `amdrocm-core-dev<series>-gfx1030` in AMD's repository, from the path for the container's Ubuntu release; under `/opt/rocm/core-<series>`, on every login's paths. A re-run keeps the newest series a container has; a newer series installs beside it by hand (`apt-get install amdrocm-core-dev<series>-gfx1030`). |
 | Vulkan | CT 126 only (`VULKAN=1`, its default): Mesa's RADV from the kisak PPA, as CT 130 has it, and ggml's Vulkan build tools (`glslc`, `libvulkan-dev`, `spirv-headers`) |
-| CPUs | `lxc.cgroup2.cpuset.cpus: 8-31,40-63` (cores 8-31 and their SMT siblings), `cores: 48`, the same set in all four. Strata's engine pins one thread per physical core. Other guests, such as CT 121, keep cores 0-7: Proxmox's balancer moves `cores` guests off the CPUs of a running container with its own cpuset. |
+| CPUs | `lxc.cgroup2.cpuset.cpus: 8-31,40-63` (cores 8-31 and their SMT siblings), `cores: 48`, the same set in all four. Strata's engine pins one thread per physical core. Other guests, such as CT 200, keep cores 0-7: Proxmox's balancer moves `cores` guests off the CPUs of a running container with its own cpuset. |
 | Memory | 64 GiB without a card; `take` raises it (see below); swap 0 |
 | Disk | 100 GB on `local-lvm` |
 | Mounts | `/models` (the model store, read-only), `/models-dev` (`/mnt/models/store/dev`, writable), `/owner-telemetry` (`/mnt/ds41-telemetry`, read-only) |
@@ -258,8 +256,8 @@ target holds to it, and the host memory reserves.
 ### Memory
 
 `take` sets the container's limit to what the other running guests leave, after a 16 GiB
-host reserve: 474,679 MiB with CT 120 (16 GiB) and CT 121 (8 GiB) running, as on
-2026-11-02. Keep an engine's own memory limit below the container's.
+host reserve: 499,255 MiB with no other guest running, as on 2026-12-31. Keep an engine's
+own memory limit below the container's.
 
 ## Model files
 
@@ -272,7 +270,6 @@ scripts in strata-v620's `tools/v620/host/` (each checks size and SHA-256):
 | `deepseek-v4.1-flash-1214-dspark` | 1214's DSpark drafter, Q8_0 | the same |
 | `deepseek-v4.1-flash-1017-ud-q4_k_xl` | 1017's Unsloth UD-Q4_K_XL, with the vision tower | CT 125 until 2026-12-17; CT 126 and CT 128's runs |
 | `deepseek-v4.1-flash-1017-dspark` | 1017's DSpark drafter, Q8_0 | CT 125 until 2026-12-17; CT 126 and CT 128's runs |
-| `deepseek-v4.1-flash-1017-ud-iq1_s` | Unsloth UD-IQ1_S, the smallest file both engines read | quick checks |
 | `deepseek-v4.1-flash-1017-ista-iq2_xs` | ISTA-DASLab IQ2_XS, 2.25 bpw | comparison |
 
 `strata-dsv41` loads a pack that upstream's `tools/dsv41/pack_gguf.py` builds from these
